@@ -7,6 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RoleGuard } from "@/components/layout/RoleGuard";
 import {
   Badge,
+  Button,
   Card,
   EmptyState,
   ErrorState,
@@ -21,7 +22,9 @@ import {
   formatIdr,
   getPaymentMethodLabel,
 } from "@/lib/labels";
-import type { InvoiceListItem, InvoiceStatus } from "@/lib/types";
+import type { InvoiceListItem, InvoiceStatus, PaginationMeta } from "@/lib/types";
+
+const PAGE_LIMIT = 20;
 
 const STATUS_FILTERS: Array<{ value: "" | InvoiceStatus; label: string }> = [
   { value: "", label: "Semua" },
@@ -38,6 +41,8 @@ const STATUS_FILTERS: Array<{ value: "" | InvoiceStatus; label: string }> = [
 
 function ParentInvoicesContent() {
   const [statusFilter, setStatusFilter] = useState<"" | InvoiceStatus>("");
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [invoices, setInvoices] = useState<InvoiceListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,17 +59,18 @@ function ParentInvoicesContent() {
     setLoading(true);
     setError(null);
     try {
-      const { items } = await apiClient.getPaginated<InvoiceListItem[]>(
-        "/invoices",
-        {
+      const { items, meta: pageMeta } =
+        await apiClient.getPaginated<InvoiceListItem[]>("/invoices", {
           query: {
-            page: 1,
-            limit: 50,
+            page,
+            limit: PAGE_LIMIT,
             ...(statusFilter ? { status: statusFilter } : {}),
           },
-        }
-      );
+        });
       setInvoices(items);
+      setMeta(
+        pageMeta ?? { page, limit: PAGE_LIMIT, total: items.length }
+      );
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -74,7 +80,7 @@ function ParentInvoicesContent() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [page, statusFilter]);
 
   useEffect(() => {
     loadInvoices();
@@ -104,7 +110,10 @@ function ParentInvoicesContent() {
             <button
               key={opt.value || "ALL"}
               type="button"
-              onClick={() => setStatusFilter(opt.value)}
+              onClick={() => {
+                setStatusFilter(opt.value);
+                setPage(1);
+              }}
               className={`min-h-[44px] rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 active
                   ? "border-sumi bg-sumi text-warm"
@@ -133,7 +142,10 @@ function ParentInvoicesContent() {
             statusFilter ? (
               <button
                 type="button"
-                onClick={() => setStatusFilter("")}
+                onClick={() => {
+                  setStatusFilter("");
+                  setPage(1);
+                }}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-sand-border bg-warm px-4 text-sm font-semibold text-sumi hover:bg-sand"
               >
                 Tampilkan Semua Tagihan
@@ -228,6 +240,36 @@ function ParentInvoicesContent() {
           })}
         </ul>
       )}
+
+      {!loading && !error && meta && meta.total > meta.limit ? (
+        <nav
+          aria-label="Navigasi halaman tagihan"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-line pt-4"
+        >
+          <p className="text-xs text-sumi-stone">
+            Halaman {meta.page} dari {Math.max(1, Math.ceil(meta.total / meta.limit))}{" "}
+            ({meta.total} tagihan)
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Sebelumnya
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= Math.ceil(meta.total / meta.limit)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Berikutnya
+            </Button>
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

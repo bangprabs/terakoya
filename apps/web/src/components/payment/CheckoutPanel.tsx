@@ -16,7 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Badge, Button, Card, StatusBadge } from "@/components/ui";
-import { ApiClientError, apiClient, getStoredTokens, getApiOrigin } from "@/lib/api-client";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import {
   EDUCATION_LEVEL_LABELS,
   PROGRAM_TYPE_LABELS,
@@ -134,24 +134,16 @@ function ProofPreviewButton({ transferProofUrl }: { transferProofUrl: string }) 
     setLoading(true);
     setError(null);
     try {
-      const tokens = getStoredTokens();
-      const url = /^https?:\/\//i.test(transferProofUrl)
-        ? transferProofUrl
-        : `${getApiOrigin()}${transferProofUrl.startsWith("/") ? "" : "/"}${transferProofUrl}`;
-      const res = await fetch(url, {
-        headers: tokens?.accessToken
-          ? { Authorization: `Bearer ${tokens.accessToken}` }
-          : {},
-      });
-      if (!res.ok) {
-        throw new Error("Gagal membuka bukti transfer.");
-      }
-      const blob = await res.blob();
+      const blob = await apiClient.fetchBlob(transferProofUrl);
       const objectUrl = URL.createObjectURL(blob);
       setPreviewType(blob.type);
       setPreviewUrl(objectUrl);
-    } catch {
-      setError("Bukti transfer tidak dapat dimuat saat ini.");
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Bukti transfer tidak dapat dimuat saat ini."
+      );
     } finally {
       setLoading(false);
     }

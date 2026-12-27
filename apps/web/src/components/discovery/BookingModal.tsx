@@ -304,7 +304,7 @@ export function BookingModal({
                 <button
                   type="button"
                   onClick={() => setShowAddChild((v) => !v)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 text-xs font-semibold text-terracotta-ink hover:bg-terracotta-tint"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 text-xs font-semibold text-terracotta-ink hover:bg-terracotta-tint"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   {showAddChild ? "Batal Tambah Anak" : "Tambah Anak Baru"}
@@ -464,7 +464,7 @@ export function BookingModal({
                 <button
                   type="button"
                   onClick={handleExtendSlots}
-                  className="text-xs font-semibold text-terracotta-ink hover:underline"
+                  className="inline-flex min-h-[44px] items-center rounded-md px-2 text-xs font-semibold text-terracotta-ink hover:underline"
                 >
                   Lihat 28 hari ke depan
                 </button>

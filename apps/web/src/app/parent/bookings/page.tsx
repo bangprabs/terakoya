@@ -32,9 +32,12 @@ import type {
   EnrollmentItem,
   EnrollmentStatus,
   PackageOptionItem,
+  PaginationMeta,
   PrivateSlot,
   PublicProviderShowcase,
 } from "@/lib/types";
+
+const PAGE_LIMIT = 20;
 
 const STATUS_FILTERS: Array<{ value: "" | EnrollmentStatus; label: string }> = [
   { value: "", label: "Semua" },
@@ -48,6 +51,8 @@ const STATUS_FILTERS: Array<{ value: "" | EnrollmentStatus; label: string }> = [
 function ParentBookingsContent() {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<"" | EnrollmentStatus>("");
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<PaginationMeta | null>(null);
   const [enrollments, setEnrollments] = useState<EnrollmentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,17 +88,18 @@ function ParentBookingsContent() {
     setLoading(true);
     setError(null);
     try {
-      const { items } = await apiClient.getPaginated<EnrollmentItem[]>(
-        "/enrollments",
-        {
+      const { items, meta: pageMeta } =
+        await apiClient.getPaginated<EnrollmentItem[]>("/enrollments", {
           query: {
-            page: 1,
-            limit: 50,
+            page,
+            limit: PAGE_LIMIT,
             ...(statusFilter ? { status: statusFilter } : {}),
           },
-        }
-      );
+        });
       setEnrollments(items);
+      setMeta(
+        pageMeta ?? { page, limit: PAGE_LIMIT, total: items.length }
+      );
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -103,7 +109,7 @@ function ParentBookingsContent() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [page, statusFilter]);
 
   useEffect(() => {
     loadEnrollments();
@@ -333,7 +339,10 @@ function ParentBookingsContent() {
             <button
               key={opt.value || "ALL"}
               type="button"
-              onClick={() => setStatusFilter(opt.value)}
+              onClick={() => {
+                setStatusFilter(opt.value);
+                setPage(1);
+              }}
               className={`min-h-[44px] rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 active
                   ? "border-sumi bg-sumi text-warm"
@@ -545,6 +554,36 @@ function ParentBookingsContent() {
         </ul>
       )}
 
+      {!loading && !error && meta && meta.total > meta.limit ? (
+        <nav
+          aria-label="Navigasi halaman pendaftaran"
+          className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-line pt-4"
+        >
+          <p className="text-xs text-sumi-stone">
+            Halaman {meta.page} dari {Math.max(1, Math.ceil(meta.total / meta.limit))}{" "}
+            ({meta.total} pendaftaran)
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Sebelumnya
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= Math.ceil(meta.total / meta.limit)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Berikutnya
+            </Button>
+          </div>
+        </nav>
+      ) : null}
+
       {/* Private Renewal Modal */}
       <Modal
         open={privateRenewTarget !== null}
@@ -737,6 +776,12 @@ function ParentBookingsContent() {
       >
         {reviewTarget ? (
           <form onSubmit={handleReviewSubmit} className="space-y-4">
+            <p className="rounded-lg border border-sand-line bg-sand/60 px-3.5 py-2.5 text-xs leading-relaxed text-sumi-muted">
+              Catatan: Anda dapat memberikan satu ulasan untuk setiap tempat
+              les. Jika Anda pernah menulis ulasan sebelumnya, menyimpan
+              formulir ini akan memperbarui dan mengganti rating serta komentar
+              lama Anda.
+            </p>
             <div className="space-y-2">
               <p className="text-sm font-semibold text-sumi">Penilaian Anda</p>
               <div

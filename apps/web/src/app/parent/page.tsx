@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CalendarClock, CheckCircle2, Plus } from "lucide-react";
@@ -109,9 +109,13 @@ function ParentDashboardContent() {
     loadChildren();
   }, [loadChildren]);
 
+  const monitoringReqSeqRef = useRef(0);
+  const lastChildIdParamRef = useRef(initialChildIdParam);
+
   const loadMonitoring = useCallback(
     async (childId: string, programId: string, month: string) => {
       if (!childId) return;
+      const reqSeq = ++monitoringReqSeqRef.current;
       setLoadingMonitoring(true);
       setMonitoringError(null);
       try {
@@ -124,6 +128,7 @@ function ParentDashboardContent() {
             },
           }
         );
+        if (reqSeq !== monitoringReqSeqRef.current) return;
         setMonitoring(data);
         if (!programId && !month) {
           const map = new Map<string, string>();
@@ -141,17 +146,35 @@ function ParentDashboardContent() {
           );
         }
       } catch (err) {
+        if (reqSeq !== monitoringReqSeqRef.current) return;
         setMonitoringError(
           err instanceof ApiClientError
             ? err.message
             : "Gagal memuat ringkasan belajar anak."
         );
       } finally {
-        setLoadingMonitoring(false);
+        if (reqSeq === monitoringReqSeqRef.current) {
+          setLoadingMonitoring(false);
+        }
       }
     },
     []
   );
+
+  useEffect(() => {
+    if (
+      initialChildIdParam &&
+      initialChildIdParam !== lastChildIdParamRef.current &&
+      children.some((c) => c.id === initialChildIdParam)
+    ) {
+      lastChildIdParamRef.current = initialChildIdParam;
+      setSelectedChildId(initialChildIdParam);
+      setProgramFilter("");
+      setMonthFilter("");
+      setKnownPrograms([]);
+      setMonitoring(null);
+    }
+  }, [initialChildIdParam, children]);
 
   useEffect(() => {
     if (selectedChildId) {
@@ -160,10 +183,12 @@ function ParentDashboardContent() {
   }, [selectedChildId, programFilter, monthFilter, loadMonitoring]);
 
   const handleSelectChild = (childId: string) => {
+    if (childId === selectedChildId) return;
     setSelectedChildId(childId);
     setProgramFilter("");
     setMonthFilter("");
     setKnownPrograms([]);
+    setMonitoring(null);
   };
 
   const openRescheduleModal = async (session: MonitoringUpcomingSession) => {
@@ -284,7 +309,7 @@ function ParentDashboardContent() {
           <button
             type="button"
             onClick={() => setBannerMessage(null)}
-            className="text-xs font-semibold underline underline-offset-2"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md px-2 text-xs font-semibold underline underline-offset-2"
           >
             Tutup
           </button>
@@ -391,7 +416,7 @@ function ParentDashboardContent() {
                       </h2>
                       <Link
                         href="/parent/bookings"
-                        className="text-sm font-semibold text-terracotta-ink hover:underline"
+                        className="inline-flex min-h-[44px] items-center rounded-md px-1 text-sm font-semibold text-terracotta-ink hover:underline"
                       >
                         Lihat semua pendaftaran
                       </Link>
@@ -517,7 +542,7 @@ function ParentDashboardContent() {
                             setProgramFilter("");
                             setMonthFilter("");
                           }}
-                          className="text-xs font-semibold text-terracotta-ink hover:underline"
+                          className="inline-flex min-h-[44px] items-center rounded-md px-2 text-xs font-semibold text-terracotta-ink hover:underline"
                         >
                           Reset filter laporan
                         </button>

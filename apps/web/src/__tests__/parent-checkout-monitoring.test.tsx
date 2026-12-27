@@ -5,6 +5,12 @@ import { SandboxSimulatorCard } from "@/components/payment/SandboxSimulatorCard"
 import { ReceiptView } from "@/components/payment/ReceiptView";
 import { ChildTimeline } from "@/components/monitoring/ChildTimeline";
 import { AttendanceStats } from "@/components/monitoring/AttendanceStats";
+import {
+  TOKEN_STORAGE_KEY,
+  apiClient,
+  clearStoredTokens,
+  setStoredTokens,
+} from "@/lib/api-client";
 import type {
   InvoiceDetail,
   MonitoringStats,
@@ -308,5 +314,68 @@ describe("AttendanceStats", () => {
     expect(screen.getByText(/4[,.]25\/5/)).toBeInTheDocument();
     expect(screen.getByText("Matematika")).toBeInTheDocument();
     expect(screen.getByText("Bahasa Inggris")).toBeInTheDocument();
+  });
+});
+
+describe("apiClient.fetchBlob", () => {
+  it("rejects cross-origin URLs without calling fetch or leaking Authorization", async () => {
+    setStoredTokens({ accessToken: "old-token", refreshToken: "ref-token" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    await expect(
+      apiClient.fetchBlob("https://evil.example/api/v1/invoices/inv-1/transfer-proof")
+    ).rejects.toMatchObject({
+      code: "CROSS_ORIGIN_BLOCKED",
+    });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    clearStoredTokens();
+  });
+
+  it("refreshes token on 401 and retries same-origin /api/v1 blob request once", async () => {
+    setStoredTokens({ accessToken: "expired-token", refreshToken: "valid-refresh" });
+    const pngBytes = new Uint8Array([137, 80, 78, 71]);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: false,
+            error: { code: "UNAUTHORIZED", message: "Token kedaluwarsa." },
+          }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { accessToken: "fresh-token", refreshToken: "fresh-refresh" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(pngBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        })
+      );
+
+    const blob = await apiClient.fetchBlob("/api/v1/invoices/inv-1/transfer-proof");
+    expect(blob.type).toBe("image/png");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+    const firstUrl = String(fetchSpy.mock.calls[0]?.[0]);
+    expect(firstUrl).toMatch(/\/api\/v1\/invoices\/inv-1\/transfer-proof$/);
+    expect(firstUrl).not.toContain("/api/v1/api/v1/");
+
+    const retryHeaders = new Headers(fetchSpy.mock.calls[2]?.[1]?.headers);
+    expect(retryHeaders.get("Authorization")).toBe("Bearer fresh-token");
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toContain("fresh-token");
+
+    fetchSpy.mockRestore();
+    clearStoredTokens();
   });
 });

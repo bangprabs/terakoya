@@ -288,5 +288,100 @@ export const apiClient = {
     return res.data;
   },
 
+  async fetchBlob(
+    pathOrUrl: string,
+    opts: RequestOptions = {},
+    isRetry = false
+  ): Promise<Blob> {
+    if (!pathOrUrl || pathOrUrl.startsWith("//") || pathOrUrl.includes("\\")) {
+      throw new ApiClientError(
+        "INVALID_URL",
+        "URL dokumen tidak valid.",
+        400
+      );
+    }
+
+    const apiOrigin = getApiOrigin();
+    let targetUrl: URL;
+    if (/^https?:\/\//i.test(pathOrUrl)) {
+      targetUrl = new URL(pathOrUrl);
+      if (targetUrl.origin !== apiOrigin) {
+        throw new ApiClientError(
+          "CROSS_ORIGIN_BLOCKED",
+          "Akses dokumen lintas domain ditolak demi keamanan.",
+          400
+        );
+      }
+    } else if (pathOrUrl.startsWith("/api/v1/")) {
+      targetUrl = new URL(pathOrUrl, apiOrigin);
+      if (targetUrl.origin !== apiOrigin) {
+        throw new ApiClientError(
+          "CROSS_ORIGIN_BLOCKED",
+          "Akses dokumen lintas domain ditolak demi keamanan.",
+          400
+        );
+      }
+    } else {
+      targetUrl = new URL(buildUrl(pathOrUrl, opts.query));
+      if (targetUrl.origin !== apiOrigin) {
+        throw new ApiClientError(
+          "CROSS_ORIGIN_BLOCKED",
+          "Akses dokumen lintas domain ditolak demi keamanan.",
+          400
+        );
+      }
+    }
+
+    const headers = new Headers(opts.headers);
+    if (!opts.skipAuth) {
+      const tokens = getStoredTokens();
+      if (tokens?.accessToken) {
+        headers.set("Authorization", `Bearer ${tokens.accessToken}`);
+      }
+    }
+
+    const response = await fetch(targetUrl.toString(), {
+      ...opts,
+      method: "GET",
+      headers,
+    });
+
+    if (
+      response.status === 401 &&
+      !opts.skipAuth &&
+      !opts.skipRefresh &&
+      !isRetry
+    ) {
+      const refreshed = await performTokenRefresh();
+      if (refreshed) {
+        return apiClient.fetchBlob(pathOrUrl, opts, true);
+      }
+    }
+
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const parsed = (await response.json()) as ApiResponse<unknown>;
+        if (!parsed.success) {
+          throw new ApiClientError(
+            parsed.error.code,
+            parsed.error.message,
+            response.status,
+            parsed.error.details
+          );
+        }
+      }
+      throw new ApiClientError(
+        "REQUEST_FAILED",
+        response.status >= 500
+          ? "Terjadi gangguan pada server saat memuat dokumen."
+          : "Dokumen tidak dapat dimuat saat ini.",
+        response.status
+      );
+    }
+
+    return response.blob();
+  },
+
   getFileUrl,
 };
