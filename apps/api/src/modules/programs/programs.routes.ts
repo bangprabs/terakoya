@@ -5,7 +5,7 @@ import {
   programUpdateSchema,
 } from "@terakoya/shared";
 import { ok } from "../../lib/response";
-import { requireAuth, requireRole } from "../../middleware/auth";
+import { optionalAuth, requireAuth, requireRole } from "../../middleware/auth";
 import { validateBody, validateQuery } from "../../middleware/validate";
 import {
   getAvailablePrivateSlots,
@@ -59,16 +59,18 @@ providerProgramsRouter.delete("/:id", async (req, res) => {
 
 export const publicProgramsRouter = Router();
 
-publicProgramsRouter.get("/:id/sessions", async (req, res) => {
+publicProgramsRouter.get("/:id/sessions", optionalAuth, async (req, res) => {
   const sessions = await listUpcomingGroupSessionsWithSeats(
     String(req.params.id),
-    8
+    8,
+    req.user
   );
   return ok(res, sessions, 200);
 });
 
 publicProgramsRouter.get(
   "/:id/private-slots",
+  optionalAuth,
   validateQuery(privateSlotsQuerySchema),
   async (req, res) => {
     const { from, to } = res.locals.validatedQuery as {
@@ -78,7 +80,8 @@ publicProgramsRouter.get(
     const slots = await getAvailablePrivateSlots(
       String(req.params.id),
       from,
-      to
+      to,
+      req.user
     );
     return ok(res, slots, 200);
   }

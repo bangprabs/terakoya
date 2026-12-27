@@ -66,6 +66,21 @@ const programSelect = {
   },
 } satisfies Prisma.ProgramSelect;
 
+async function cleanupFutureUnbookedGroupSessions(
+  tx: Prisma.TransactionClient,
+  programId: string
+): Promise<void> {
+  await tx.classSession.deleteMany({
+    where: {
+      programId,
+      status: "SCHEDULED",
+      startAt: { gt: new Date() },
+      attendanceReports: { none: {} },
+      trialEnrollments: { none: {} },
+    },
+  });
+}
+
 async function getOwnedProviderIdOrThrow(ownerId: string): Promise<string> {
   const provider = await prisma.provider.findUnique({
     where: { ownerId },
@@ -463,7 +478,14 @@ export async function updateProviderProgram(
           endMinute: r.endMinute,
         })),
       });
+    }
 
+    const deactivatingGroup =
+      existing.type === "GROUP" && existing.isActive && !nextIsActive;
+    if (
+      existing.type === "GROUP" &&
+      (input.scheduleRules !== undefined || deactivatingGroup)
+    ) {
       const activeEnrollmentsCount = await tx.enrollment.count({
         where: {
           programId: existing.id,
@@ -471,15 +493,7 @@ export async function updateProviderProgram(
         },
       });
       if (activeEnrollmentsCount === 0) {
-        await tx.classSession.deleteMany({
-          where: {
-            programId: existing.id,
-            status: "SCHEDULED",
-            startAt: { gt: new Date() },
-            attendanceReports: { none: {} },
-            trialEnrollments: { none: {} },
-          },
-        });
+        await cleanupFutureUnbookedGroupSessions(tx, existing.id);
       }
     }
 
@@ -506,7 +520,7 @@ export async function deleteProviderProgram(
   const providerId = await getOwnedProviderIdOrThrow(ownerId);
   const existing = await prisma.program.findUnique({
     where: { id: programId },
-    select: { id: true, providerId: true, isActive: true },
+    select: { id: true, providerId: true, type: true, isActive: true },
   });
 
   if (!existing) {
@@ -520,24 +534,32 @@ export async function deleteProviderProgram(
     );
   }
 
-  const activeEnrollmentsCount = await prisma.enrollment.count({
-    where: {
-      programId: existing.id,
-      status: { in: ["ACTIVE", "PENDING_PAYMENT"] },
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    const activeEnrollmentsCount = await tx.enrollment.count({
+      where: {
+        programId: existing.id,
+        status: { in: ["ACTIVE", "PENDING_PAYMENT"] },
+      },
+    });
 
-  if (activeEnrollmentsCount > 0) {
-    throw new AppError(
-      "PROGRAM_HAS_ACTIVE_ENROLLMENTS",
-      "Program tidak dapat dinonaktifkan karena masih memiliki pendaftaran aktif atau menunggu pembayaran.",
-      409
-    );
-  }
+    if (activeEnrollmentsCount > 0) {
+      throw new AppError(
+        "PROGRAM_HAS_ACTIVE_ENROLLMENTS",
+        "Program tidak dapat dinonaktifkan karena masih memiliki pendaftaran aktif atau menunggu pembayaran.",
+        409
+      );
+    }
 
-  return prisma.program.update({
-    where: { id: existing.id },
-    data: { isActive: false },
-    select: { id: true, isActive: true },
+    const updated = await tx.program.update({
+      where: { id: existing.id },
+      data: { isActive: false },
+      select: { id: true, isActive: true },
+    });
+
+    if (existing.type === "GROUP") {
+      await cleanupFutureUnbookedGroupSessions(tx, existing.id);
+    }
+
+    return updated;
   });
 }

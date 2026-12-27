@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import type { ScheduleRuleInput } from "@terakoya/shared";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../lib/response";
+import type { AuthUser } from "../../middleware/auth";
 
 export type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -354,6 +355,19 @@ function assertValidIntervals(intervals: TimeInterval[]): void {
   }
 }
 
+function assertProgramPubliclyAccessible(
+  provider: { ownerId: string; isPublished: boolean },
+  user: AuthUser | undefined,
+  notFoundMessage: string
+): void {
+  const canPreviewDraft =
+    user !== undefined &&
+    (user.role === "PLATFORM_ADMIN" || user.id === provider.ownerId);
+  if (!provider.isPublished && !canPreviewDraft) {
+    throw new AppError("PROGRAM_NOT_FOUND", notFoundMessage, 404);
+  }
+}
+
 export async function assertNoTutorRuleConflict(
   tx: DbClient,
   tutorId: string,
@@ -684,7 +698,6 @@ export async function assertNoChildConflict(
       where: {
         programId: { in: programIds },
         status: { in: ["SCHEDULED", "RESCHEDULED"] },
-        ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}),
       },
       orderBy: { startAt: "asc" },
       select: {
@@ -706,6 +719,9 @@ export async function assertNoChildConflict(
     for (const enrollment of activeGroupEnrollments) {
       const ordered = sessionsByProgram.get(enrollment.programId) ?? [];
       for (const session of ordered) {
+        if (session.id === excludeSessionId) {
+          continue;
+        }
         if (
           session.startAt.getTime() < maxEnd.getTime() &&
           session.endAt.getTime() > minStart.getTime() &&
@@ -913,7 +929,8 @@ export async function getGroupSessionRemainingSeats(
 
 export async function listUpcomingGroupSessionsWithSeats(
   programId: string,
-  horizonWeeks = 8
+  horizonWeeks = 8,
+  user?: AuthUser
 ) {
   const program = await prisma.program.findUnique({
     where: { id: programId },
@@ -922,6 +939,12 @@ export async function listUpcomingGroupSessionsWithSeats(
       type: true,
       isActive: true,
       maxStudents: true,
+      provider: {
+        select: {
+          ownerId: true,
+          isPublished: true,
+        },
+      },
     },
   });
 
@@ -932,6 +955,12 @@ export async function listUpcomingGroupSessionsWithSeats(
       404
     );
   }
+
+  assertProgramPubliclyAccessible(
+    program.provider,
+    user,
+    "Program kelas grup tidak ditemukan."
+  );
 
   await ensureRollingGroupSessions(prisma, program.id, horizonWeeks);
 
@@ -1006,7 +1035,8 @@ export async function listUpcomingGroupSessionsWithSeats(
 export async function getAvailablePrivateSlots(
   programId: string,
   fromDate: string,
-  toDate: string
+  toDate: string,
+  user?: AuthUser
 ): Promise<Array<{ startAt: string; endAt: string }>> {
   const fromKey = parseDateInputToJakartaKey(fromDate);
   const toKey = parseDateInputToJakartaKey(toDate);
@@ -1035,6 +1065,12 @@ export async function getAvailablePrivateSlots(
       type: true,
       isActive: true,
       durationMinutes: true,
+      provider: {
+        select: {
+          ownerId: true,
+          isPublished: true,
+        },
+      },
     },
   });
 
@@ -1045,6 +1081,12 @@ export async function getAvailablePrivateSlots(
       404
     );
   }
+
+  assertProgramPubliclyAccessible(
+    program.provider,
+    user,
+    "Program privat tidak ditemukan."
+  );
 
   const rangeStartUtc = jakartaDateTimeToUtc(fromKey, 0);
   const rangeEndUtc = jakartaDateTimeToUtc(addDaysToDateKey(toKey, 1), 0);

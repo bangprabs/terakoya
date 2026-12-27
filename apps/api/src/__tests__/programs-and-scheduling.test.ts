@@ -127,6 +127,13 @@ beforeAll(async () => {
   providerA = await registerProviderOwner("owner-a", "Rumah Belajar A");
   providerB = await registerProviderOwner("owner-b", "Rumah Belajar B");
 
+  // Publish providerA so public program schedule endpoints are publicly accessible
+  const pubRes = await request(app)
+    .patch("/api/v1/provider/profile")
+    .set("Authorization", `Bearer ${providerA.token}`)
+    .send({ isPublished: true });
+  expect(pubRes.status).toBe(200);
+
   restrictedTutor = await createTutorUnderProvider({
     ownerToken: providerA.token,
     prefix: "tutor-locked",
@@ -727,6 +734,152 @@ describe("Programs (Group & Private), Tutor Availability & Conflict Engine", () 
     await prisma.enrollment.delete({ where: { id: tempEnrollment.id } });
   });
 
+  it("gates unpublished providers on public program schedule endpoints (404 for unauth/others, no DB write, 200 for owner preview)", async () => {
+    // providerB remains unpublished (isPublished: false)
+    const draftGroupRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${providerB.token}`)
+      .send({
+        tutorId: providerB.ownerTutorId,
+        subjectId,
+        title: "Draft Grup Provider B",
+        level: "SD",
+        type: "GROUP",
+        maxStudents: 6,
+        durationMinutes: 60,
+        packagePrice: 300000,
+        sessionsPerPackage: 8,
+        scheduleRules: [{ dayOfWeek: 3, startMinute: 900, endMinute: 960 }],
+      });
+    expect(draftGroupRes.status).toBe(201);
+    const draftGroupId = draftGroupRes.body.data.id as string;
+
+    const draftPrivateRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${providerB.token}`)
+      .send({
+        tutorId: providerB.ownerTutorId,
+        subjectId,
+        title: "Draft Privat Provider B",
+        level: "SD",
+        type: "PRIVATE",
+        durationMinutes: 60,
+        packageOptions: [{ label: "1x", sessionCount: 1, price: 100000 }],
+      });
+    expect(draftPrivateRes.status).toBe(201);
+    const draftPrivateId = draftPrivateRes.body.data.id as string;
+
+    // Clear auto-generated sessions so we can verify unauthenticated requests do NOT trigger DB writes
+    await prisma.classSession.deleteMany({ where: { programId: draftGroupId } });
+
+    const unauthSessionsRes = await request(app).get(
+      `/api/v1/public/programs/${draftGroupId}/sessions`
+    );
+    expect(unauthSessionsRes.status).toBe(404);
+    expect(
+      await prisma.classSession.count({ where: { programId: draftGroupId } })
+    ).toBe(0);
+
+    const otherOwnerSessionsRes = await request(app)
+      .get(`/api/v1/public/programs/${draftGroupId}/sessions`)
+      .set("Authorization", `Bearer ${providerA.token}`);
+    expect(otherOwnerSessionsRes.status).toBe(404);
+    expect(
+      await prisma.classSession.count({ where: { programId: draftGroupId } })
+    ).toBe(0);
+
+    const wedKey = nextWeekdayDateKey(3, 7);
+    const unauthSlotsRes = await request(app)
+      .get(`/api/v1/public/programs/${draftPrivateId}/private-slots`)
+      .query({ from: wedKey, to: wedKey });
+    expect(unauthSlotsRes.status).toBe(404);
+
+    // Owner B can preview both draft endpoints (and sessions are lazily ensured)
+    const ownerPreviewSessionsRes = await request(app)
+      .get(`/api/v1/public/programs/${draftGroupId}/sessions`)
+      .set("Authorization", `Bearer ${providerB.token}`);
+    expect(ownerPreviewSessionsRes.status).toBe(200);
+    expect(ownerPreviewSessionsRes.body.data.length).toBeGreaterThan(0);
+
+    const ownerPreviewSlotsRes = await request(app)
+      .get(`/api/v1/public/programs/${draftPrivateId}/private-slots`)
+      .set("Authorization", `Bearer ${providerB.token}`)
+      .query({ from: wedKey, to: wedKey });
+    expect(ownerPreviewSlotsRes.status).toBe(200);
+
+    // Clean up draft programs
+    await request(app)
+      .delete(`/api/v1/provider/programs/${draftGroupId}`)
+      .set("Authorization", `Bearer ${providerB.token}`);
+    await request(app)
+      .delete(`/api/v1/provider/programs/${draftPrivateId}`)
+      .set("Authorization", `Bearer ${providerB.token}`);
+  });
+
+  it("does not shift s9 into an 8-session rolling window when excludeSessionId is passed to assertNoChildConflict", async () => {
+    const sessions = await prisma.classSession.findMany({
+      where: { programId: groupProgramId, status: "SCHEDULED" },
+      orderBy: { startAt: "asc" },
+      take: 9,
+    });
+    expect(sessions).toHaveLength(9);
+    const s1 = sessions[0];
+    const s8 = sessions[7];
+    const s9 = sessions[8];
+
+    const rolling8 = await prisma.enrollment.create({
+      data: {
+        providerId: providerA.providerId,
+        programId: groupProgramId,
+        parentId: parentUser.userId,
+        childId,
+        status: "ACTIVE",
+        isTrial: false,
+        totalSessions: 8,
+        consumedSessions: 0,
+        price: 400000,
+        startAt: s1.startAt,
+      },
+    });
+
+    try {
+      // Excluding s1 must keep s1..s8 indices anchored so s9 is NOT shifted into the 8-session window
+      await expect(
+        schedulingService.assertNoChildConflict(
+          prisma,
+          childId,
+          [{ startAt: s9.startAt, endAt: s9.endAt }],
+          s1.id
+        )
+      ).resolves.toBeUndefined();
+
+      // s8 is still within the 8-session window and must conflict
+      await expect(
+        schedulingService.assertNoChildConflict(
+          prisma,
+          childId,
+          [{ startAt: s8.startAt, endAt: s8.endAt }],
+          s1.id
+        )
+      ).rejects.toMatchObject({
+        code: "CHILD_SCHEDULE_CONFLICT",
+        statusCode: 409,
+      });
+
+      // s1 itself is excluded so it does not self-conflict
+      await expect(
+        schedulingService.assertNoChildConflict(
+          prisma,
+          childId,
+          [{ startAt: s1.startAt, endAt: s1.endAt }],
+          s1.id
+        )
+      ).resolves.toBeUndefined();
+    } finally {
+      await prisma.enrollment.delete({ where: { id: rolling8.id } });
+    }
+  });
+
   it("soft-deactivates a program via DELETE when no active enrollments exist and blocks cross-provider access", async () => {
     const crossPatch = await request(app)
       .patch(`/api/v1/provider/programs/${privateProgramId}`)
@@ -739,5 +892,87 @@ describe("Programs (Group & Private), Tutor Availability & Conflict Engine", () 
       .set("Authorization", `Bearer ${providerA.token}`);
     expect(delRes.status).toBe(200);
     expect(delRes.body.data.isActive).toBe(false);
+  });
+
+  it("clears future unbooked GROUP sessions on DELETE and PATCH isActive: false so the same time slot can be reused immediately", async () => {
+    // Use allowedTutor to isolate from groupProgramId rules
+    const slotRule = [{ dayOfWeek: 5, startMinute: 900, endMinute: 990 }]; // Fri 15:00-16:30 WIB
+
+    const firstRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${providerA.token}`)
+      .send({
+        tutorId: allowedTutor.tutorId,
+        subjectId,
+        title: "Grup Jumat Awal",
+        level: "SMP",
+        type: "GROUP",
+        maxStudents: 6,
+        durationMinutes: 90,
+        packagePrice: 350000,
+        sessionsPerPackage: 8,
+        scheduleRules: slotRule,
+      });
+    expect(firstRes.status).toBe(201);
+    const firstId = firstRes.body.data.id as string;
+    expect(
+      await prisma.classSession.count({ where: { programId: firstId } })
+    ).toBeGreaterThan(0);
+
+    // Delete first program -> future unbooked sessions are cleaned up
+    const delRes = await request(app)
+      .delete(`/api/v1/provider/programs/${firstId}`)
+      .set("Authorization", `Bearer ${providerA.token}`);
+    expect(delRes.status).toBe(200);
+    expect(
+      await prisma.classSession.count({ where: { programId: firstId } })
+    ).toBe(0);
+
+    // Re-create in the exact same time slot -> succeeds immediately
+    const secondRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${providerA.token}`)
+      .send({
+        tutorId: allowedTutor.tutorId,
+        subjectId,
+        title: "Grup Jumat Pengganti",
+        level: "SMP",
+        type: "GROUP",
+        maxStudents: 6,
+        durationMinutes: 90,
+        packagePrice: 360000,
+        sessionsPerPackage: 8,
+        scheduleRules: slotRule,
+      });
+    expect(secondRes.status).toBe(201);
+    const secondId = secondRes.body.data.id as string;
+
+    // Deactivate via PATCH { isActive: false } -> future unbooked sessions are also cleaned up
+    const patchOffRes = await request(app)
+      .patch(`/api/v1/provider/programs/${secondId}`)
+      .set("Authorization", `Bearer ${providerA.token}`)
+      .send({ isActive: false });
+    expect(patchOffRes.status).toBe(200);
+    expect(
+      await prisma.classSession.count({ where: { programId: secondId } })
+    ).toBe(0);
+
+    // Re-create again in the exact same slot -> succeeds
+    const thirdRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${providerA.token}`)
+      .send({
+        tutorId: allowedTutor.tutorId,
+        subjectId,
+        title: "Grup Jumat Ketiga",
+        level: "SMP",
+        type: "GROUP",
+        maxStudents: 6,
+        durationMinutes: 90,
+        packagePrice: 370000,
+        sessionsPerPackage: 8,
+        scheduleRules: slotRule,
+      });
+    expect(thirdRes.status).toBe(201);
   });
 });
