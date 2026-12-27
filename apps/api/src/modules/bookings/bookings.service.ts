@@ -21,7 +21,7 @@ const ACTIVE_TRIAL_STATUSES = ["PENDING_PAYMENT", "ACTIVE", "COMPLETED"];
 
 let bookingQueue: Promise<void> = Promise.resolve();
 
-async function withSerializedBookingTx<T>(
+export async function withSerializedBookingTx<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
   const prev = bookingQueue;
@@ -824,7 +824,14 @@ export async function cancelEnrollment(
         provider: { select: { id: true, ownerId: true, name: true } },
         child: { select: { id: true, parentId: true, fullName: true } },
         program: { select: { id: true, title: true } },
-        invoice: { select: { id: true, status: true, invoiceNumber: true } },
+        invoice: {
+          select: {
+            id: true,
+            status: true,
+            invoiceNumber: true,
+            paymentMethod: true,
+          },
+        },
       },
     });
 
@@ -853,6 +860,17 @@ export async function cancelEnrollment(
         throw new AppError(
           "CANNOT_CANCEL_ENROLLMENT",
           "Orang tua hanya dapat membatalkan pendaftaran sebelum pembayaran lunas.",
+          409
+        );
+      }
+      if (
+        enrollment.invoice &&
+        enrollment.invoice.status === "AWAITING_VERIFICATION" &&
+        enrollment.invoice.paymentMethod === "MANUAL_TRANSFER"
+      ) {
+        throw new AppError(
+          "INVOICE_AWAITING_VERIFICATION",
+          "Pendaftaran tidak dapat dibatalkan saat bukti transfer manual sedang diverifikasi oleh penyedia les.",
           409
         );
       }
@@ -889,13 +907,77 @@ export async function cancelEnrollment(
       );
     }
 
-    const updated = await tx.enrollment.update({
-      where: { id: enrollment.id },
+    const enrollmentGuard = await tx.enrollment.updateMany({
+      where: {
+        id: enrollment.id,
+        status:
+          user.role === "PARENT"
+            ? "PENDING_PAYMENT"
+            : { in: ["PENDING_PAYMENT", "ACTIVE"] },
+      },
       data: {
         status: "CANCELLED",
         cancelReason: trimmedReason,
         cancelledAt: now,
       },
+    });
+    if (enrollmentGuard.count === 0) {
+      throw new AppError(
+        "CANNOT_CANCEL_ENROLLMENT",
+        "Status pendaftaran sudah berubah dan tidak dapat dibatalkan.",
+        409
+      );
+    }
+
+    if (
+      enrollment.invoice &&
+      (enrollment.invoice.status === "UNPAID" ||
+        enrollment.invoice.status === "AWAITING_VERIFICATION")
+    ) {
+      const invoiceGuard = await tx.invoice.updateMany({
+        where: {
+          id: enrollment.invoice.id,
+          status: { in: ["UNPAID", "AWAITING_VERIFICATION"] },
+          ...(user.role === "PARENT"
+            ? {
+                NOT: {
+                  status: "AWAITING_VERIFICATION",
+                  paymentMethod: "MANUAL_TRANSFER",
+                },
+              }
+            : {}),
+        },
+        data: { status: "CANCELLED" },
+      });
+
+      if (invoiceGuard.count === 0) {
+        const currentInvoice = await tx.invoice.findUnique({
+          where: { id: enrollment.invoice.id },
+          select: { status: true, paymentMethod: true },
+        });
+        if (
+          user.role === "PARENT" &&
+          currentInvoice?.status === "AWAITING_VERIFICATION" &&
+          currentInvoice.paymentMethod === "MANUAL_TRANSFER"
+        ) {
+          throw new AppError(
+            "INVOICE_AWAITING_VERIFICATION",
+            "Pendaftaran tidak dapat dibatalkan saat bukti transfer manual sedang diverifikasi oleh penyedia les.",
+            409
+          );
+        }
+        if (currentInvoice?.status === "PAID") {
+          throw new AppError(
+            "CANNOT_CANCEL_ENROLLMENT",
+            "Tagihan sudah lunas dan tidak dapat dibatalkan melalui pembatalan mandiri.",
+            409
+          );
+        }
+      }
+    }
+
+    const updated = await tx.enrollment.findUniqueOrThrow({
+      where: { id: enrollment.id },
       include: {
         invoice: {
           select: {
@@ -908,25 +990,6 @@ export async function cancelEnrollment(
         },
       },
     });
-
-    if (
-      enrollment.invoice &&
-      (enrollment.invoice.status === "UNPAID" ||
-        enrollment.invoice.status === "AWAITING_VERIFICATION")
-    ) {
-      const updatedInvoice = await tx.invoice.update({
-        where: { id: enrollment.invoice.id },
-        data: { status: "CANCELLED" },
-        select: {
-          id: true,
-          invoiceNumber: true,
-          amount: true,
-          status: true,
-          expiresAt: true,
-        },
-      });
-      updated.invoice = updatedInvoice;
-    }
 
     await tx.slotReservation.deleteMany({
       where: { enrollmentId: enrollment.id, status: "HELD" },

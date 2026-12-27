@@ -14,6 +14,14 @@ import {
 } from "./modules/bookings/bookings.routes";
 import { childrenRouter } from "./modules/children/children.routes";
 import {
+  adminInvoicesRouter,
+  adminPayoutsRouter,
+  invoicesRouter,
+  paymentWebhooksRouter,
+  providerFinanceRouter,
+  providerInvoicesRouter,
+} from "./modules/payments/payments.routes";
+import {
   providerProgramsRouter,
   publicProgramsRouter,
 } from "./modules/programs/programs.routes";
@@ -80,7 +88,11 @@ export function createApp(): Express {
   app.use("/api/v1/children", childrenRouter);
   app.use("/api/v1/bookings", bookingsRouter);
   app.use("/api/v1/enrollments", enrollmentsRouter);
+  app.use("/api/v1/invoices", invoicesRouter);
+  app.use("/api/v1/webhooks/payments", paymentWebhooksRouter);
   app.use("/api/v1/provider/programs", providerProgramsRouter);
+  app.use("/api/v1/provider/invoices", providerInvoicesRouter);
+  app.use("/api/v1/provider/finance", providerFinanceRouter);
   app.use("/api/v1/provider", providerRouter);
   app.use("/api/v1/tutors", tutorAvailabilityRouter);
   app.use("/api/v1/verification-documents", verificationDocumentsRouter);
@@ -88,6 +100,8 @@ export function createApp(): Express {
   app.use("/api/v1/discovery", discoveryRouter);
   app.use("/api/v1/public/programs", publicProgramsRouter);
   app.use("/api/v1/public", publicRouter);
+  app.use("/api/v1/admin/payouts", adminPayoutsRouter);
+  app.use("/api/v1/admin/invoices", adminInvoicesRouter);
   app.use("/api/v1/admin", adminRouter);
 
   app.use((_req, res) => {
