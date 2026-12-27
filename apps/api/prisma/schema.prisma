@@ -135,8 +135,9 @@ model Tutor {
   bio          String?
   education    String?
   specialties  String?
-  isOwnerTutor Boolean  @default(false)
-  isActive     Boolean  @default(true)
+  isOwnerTutor          Boolean  @default(false)
+  canManageAvailability Boolean  @default(true)
+  isActive              Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -398,7 +399,7 @@ model Invoice {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  enrollment    Enrollment            @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollment    Enrollment            @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
   provider      Provider              @relation(fields: [providerId], references: [id], onDelete: Restrict)
   parent        User                  @relation(fields: [parentId], references: [id], onDelete: Restrict)
   webhookEvents PaymentWebhookEvent[]
@@ -409,6 +410,7 @@ model Invoice {
   @@index([parentId])
   @@index([status])
   @@index([expiresAt])
+  @@index([externalReference])
 }
 
 model PaymentWebhookEvent {

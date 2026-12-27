@@ -34,7 +34,12 @@ export function createApp(): Express {
   );
   app.use(express.urlencoded({ extended: true }));
 
-  app.use("/uploads", express.static(path.resolve(env.UPLOAD_DIR)));
+  // Only public provider assets (facility photos, etc.) are served statically.
+  // Sensitive uploads (verification docs, transfer proofs) require authenticated endpoints.
+  app.use(
+    "/uploads/providers",
+    express.static(path.resolve(env.UPLOAD_DIR, "providers"))
+  );
 
   app.get("/api/v1/health", async (_req, res) => {
     try {
