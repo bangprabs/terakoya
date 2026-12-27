@@ -242,7 +242,7 @@ function buildRulesByDay(
   return byDay;
 }
 
-function isEnrollmentHoldingSeat(
+export function isEnrollmentHoldingSeat(
   enrollment: EnrollmentSeatRecord,
   now: Date
 ): boolean {
@@ -271,7 +271,7 @@ function isEnrollmentHoldingSeat(
   return true;
 }
 
-function doesEnrollmentCoverGroupSession(
+export function doesEnrollmentCoverGroupSession(
   enrollment: EnrollmentSeatRecord,
   targetSession: SessionTimingRecord,
   orderedSessionsForProgram: SessionTimingRecord[],
@@ -482,7 +482,8 @@ export async function assertNoTutorSlotConflict(
   tx: DbClient,
   tutorId: string,
   intervals: TimeInterval[],
-  excludeSessionId?: string
+  excludeSessionId?: string,
+  excludeProgramId?: string
 ): Promise<void> {
   if (intervals.length === 0) {
     return;
@@ -528,6 +529,7 @@ export async function assertNoTutorSlotConflict(
           tutorId,
           isActive: true,
           type: "GROUP",
+          ...(excludeProgramId ? { id: { not: excludeProgramId } } : {}),
         },
       },
       select: { dayOfWeek: true, startMinute: true, endMinute: true },
@@ -1305,12 +1307,74 @@ export async function computeRecurringPrivateIntervals(
   return intervals;
 }
 
+export async function assertWithinTutorAvailability(
+  tx: DbClient,
+  tutorId: string,
+  startAt: Date,
+  endAt: Date
+): Promise<void> {
+  assertValidIntervals([{ startAt, endAt }]);
+  const segments = splitIntervalIntoJakartaDays(startAt, endAt);
+  if (segments.length === 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Rentang waktu jadwal tidak valid.",
+      400
+    );
+  }
+
+  const dateKeys = segments.map((s) => s.dateKey).sort();
+  const minDateKey = dateKeys[0];
+  const maxDateKey = dateKeys[dateKeys.length - 1];
+
+  const [availabilities, blackouts] = await Promise.all([
+    tx.tutorAvailability.findMany({
+      where: { tutorId, isActive: true },
+      select: { dayOfWeek: true, startMinute: true, endMinute: true },
+    }),
+    tx.tutorBlackoutDate.findMany({
+      where: {
+        tutorId,
+        date: {
+          gte: new Date(`${minDateKey}T00:00:00.000Z`),
+          lte: new Date(`${maxDateKey}T00:00:00.000Z`),
+        },
+      },
+      select: { date: true },
+    }),
+  ]);
+
+  const blackoutKeys = new Set(blackouts.map((b) => toJakartaDateKey(b.date)));
+  if (segments.some((seg) => blackoutKeys.has(seg.dateKey))) {
+    throw new AppError(
+      "TUTOR_BLACKOUT_DATE",
+      "Tutor sedang libur pada tanggal yang dipilih.",
+      409
+    );
+  }
+
+  const availByDay = mergeMinuteWindowsByDay(availabilities);
+  const withinAvailability = segments.every((seg) =>
+    isSegmentWithinAvailability(seg, availByDay)
+  );
+  if (!withinAvailability) {
+    throw new AppError(
+      "OUTSIDE_AVAILABILITY",
+      "Slot waktu berada di luar jam ketersediaan tutor.",
+      409
+    );
+  }
+}
+
 export const schedulingService = {
   assertNoTutorRuleConflict,
   assertNoTutorSlotConflict,
   assertNoChildConflict,
+  assertWithinTutorAvailability,
   ensureRollingGroupSessions,
   getGroupSessionRemainingSeats,
   getAvailablePrivateSlots,
   computeRecurringPrivateIntervals,
+  doesEnrollmentCoverGroupSession,
+  isEnrollmentHoldingSeat,
 };

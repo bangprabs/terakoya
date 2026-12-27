@@ -19,6 +19,7 @@ import {
   releaseExpiredInvoices,
   type DbClient,
 } from "../bookings/expiry.service";
+import { notifyUser } from "../notifications/notifications.service";
 import { toJakartaDateKey } from "../scheduling/scheduling.service";
 import { ledgerService } from "./ledger.service";
 import { getPaymentGatewayAdapter } from "./sandbox.adapter";
@@ -385,23 +386,19 @@ async function settleInvoiceTx(
     );
   }
 
-  await tx.notification.createMany({
-    data: [
-      {
-        userId: invoice.parentId,
-        type: "PAYMENT_CONFIRMED",
-        title: "Pembayaran Berhasil",
-        body: `Pembayaran tagihan ${invoice.invoiceNumber} untuk "${invoice.enrollment.program.title}" telah dikonfirmasi. Kwitansi ${receiptNumber} telah terbit.`,
-        link: `/invoices/${invoice.id}`,
-      },
-      {
-        userId: invoice.provider.ownerId,
-        type: "PAYMENT_CONFIRMED",
-        title: "Tagihan Telah Lunas",
-        body: `Tagihan ${invoice.invoiceNumber} untuk "${invoice.enrollment.program.title}" telah lunas (${invoice.paymentMethod ?? "PAID"}).`,
-        link: `/provider/invoices`,
-      },
-    ],
+  await notifyUser(tx, {
+    userId: invoice.parentId,
+    type: "PAYMENT_CONFIRMED",
+    title: "Pembayaran Berhasil",
+    body: `Pembayaran tagihan ${invoice.invoiceNumber} untuk "${invoice.enrollment.program.title}" telah dikonfirmasi. Kwitansi ${receiptNumber} telah terbit.`,
+    link: `/invoices/${invoice.id}`,
+  });
+  await notifyUser(tx, {
+    userId: invoice.provider.ownerId,
+    type: "PAYMENT_CONFIRMED",
+    title: "Tagihan Telah Lunas",
+    body: `Tagihan ${invoice.invoiceNumber} untuk "${invoice.enrollment.program.title}" telah lunas (${invoice.paymentMethod ?? "PAID"}).`,
+    link: `/provider/invoices`,
   });
 
   return tx.invoice.findUniqueOrThrow({
@@ -724,14 +721,12 @@ export async function payInvoice(
           data: { expiresAt: newExpiresAt },
         });
 
-        await tx.notification.create({
-          data: {
-            userId: existing.provider.ownerId,
-            type: "GENERAL",
-            title: "Bukti Transfer Menunggu Verifikasi",
-            body: `Bukti transfer manual untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}) telah diunggah.`,
-            link: `/provider/invoices`,
-          },
+        await notifyUser(tx, {
+          userId: existing.provider.ownerId,
+          type: "GENERAL",
+          title: "Bukti Transfer Menunggu Verifikasi",
+          body: `Bukti transfer manual untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}) telah diunggah.`,
+          link: `/provider/invoices`,
         });
 
         return tx.invoice.findUniqueOrThrow({
@@ -807,14 +802,12 @@ export async function payInvoice(
       data: { expiresAt: newExpiresAt },
     });
 
-    await tx.notification.create({
-      data: {
-        userId: existing.provider.ownerId,
-        type: "GENERAL",
-        title: "Konfirmasi Pembayaran Tunai",
-        body: `Orang tua memilih pembayaran tunai di tempat untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}).`,
-        link: `/provider/invoices`,
-      },
+    await notifyUser(tx, {
+      userId: existing.provider.ownerId,
+      type: "GENERAL",
+      title: "Konfirmasi Pembayaran Tunai",
+      body: `Orang tua memilih pembayaran tunai di tempat untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}).`,
+      link: `/provider/invoices`,
     });
 
     return tx.invoice.findUniqueOrThrow({
@@ -1263,14 +1256,12 @@ export async function verifyManualTransfer(
       data: { expiresAt: newExpiresAt },
     });
 
-    await tx.notification.create({
-      data: {
-        userId: invoice.parentId,
-        type: "PAYMENT_REJECTED",
-        title: "Bukti Transfer Perlu Diunggah Ulang",
-        body: `Bukti transfer untuk tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) ditolak: ${trimmedReason}. Batas waktu diperpanjang 24 jam.`,
-        link: `/invoices/${invoice.id}`,
-      },
+    await notifyUser(tx, {
+      userId: invoice.parentId,
+      type: "PAYMENT_REJECTED",
+      title: "Bukti Transfer Perlu Diunggah Ulang",
+      body: `Bukti transfer untuk tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) ditolak: ${trimmedReason}. Batas waktu diperpanjang 24 jam.`,
+      link: `/invoices/${invoice.id}`,
     });
 
     const refreshed = await tx.invoice.findUniqueOrThrow({
@@ -1605,20 +1596,18 @@ export async function decideAdminPayout(
       });
     }
 
-    await tx.notification.create({
-      data: {
-        userId: payout.provider.ownerId,
-        type: "PAYOUT_DECISION",
-        title:
-          input.decision === "COMPLETED"
-            ? "Penarikan Dana Selesai"
-            : "Penarikan Dana Ditolak",
-        body:
-          input.decision === "COMPLETED"
-            ? `Penarikan dana sebesar Rp ${payout.amount.toLocaleString("id-ID")} telah ditransfer dengan referensi ${transferReference}.`
-            : `Penarikan dana sebesar Rp ${payout.amount.toLocaleString("id-ID")} ditolak: ${reason}. Saldo telah dikembalikan.`,
-        link: "/provider/finance",
-      },
+    await notifyUser(tx, {
+      userId: payout.provider.ownerId,
+      type: "PAYOUT_DECISION",
+      title:
+        input.decision === "COMPLETED"
+          ? "Penarikan Dana Selesai"
+          : "Penarikan Dana Ditolak",
+      body:
+        input.decision === "COMPLETED"
+          ? `Penarikan dana sebesar Rp ${payout.amount.toLocaleString("id-ID")} telah ditransfer dengan referensi ${transferReference}.`
+          : `Penarikan dana sebesar Rp ${payout.amount.toLocaleString("id-ID")} ditolak: ${reason}. Saldo telah dikembalikan.`,
+      link: "/provider/finance",
     });
 
     return tx.payoutRequest.findUniqueOrThrow({
@@ -1750,23 +1739,19 @@ export async function adminRefundInvoice(
       },
     });
 
-    await tx.notification.createMany({
-      data: [
-        {
-          userId: invoice.parentId,
-          type: "REFUND_PROCESSED",
-          title: "Refund Tagihan Diproses",
-          body: `Refund untuk tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) telah diproses: ${trimmedReason}.`,
-          link: `/invoices/${invoice.id}`,
-        },
-        {
-          userId: invoice.provider.ownerId,
-          type: "REFUND_PROCESSED",
-          title: "Tagihan Di-refund Admin",
-          body: `Tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) telah di-refund: ${trimmedReason}.`,
-          link: "/provider/finance",
-        },
-      ],
+    await notifyUser(tx, {
+      userId: invoice.parentId,
+      type: "REFUND_PROCESSED",
+      title: "Refund Tagihan Diproses",
+      body: `Refund untuk tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) telah diproses: ${trimmedReason}.`,
+      link: `/invoices/${invoice.id}`,
+    });
+    await notifyUser(tx, {
+      userId: invoice.provider.ownerId,
+      type: "REFUND_PROCESSED",
+      title: "Tagihan Di-refund Admin",
+      body: `Tagihan ${invoice.invoiceNumber} (${invoice.enrollment.program.title}) telah di-refund: ${trimmedReason}.`,
+      link: "/provider/finance",
     });
 
     const refreshed = await tx.invoice.findUniqueOrThrow({

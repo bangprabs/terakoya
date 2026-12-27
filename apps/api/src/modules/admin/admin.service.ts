@@ -8,6 +8,7 @@ import type {
 } from "@terakoya/shared";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../lib/response";
+import { notifyUser } from "../notifications/notifications.service";
 
 export type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -195,18 +196,16 @@ export async function decideVerification(
       },
     });
 
-    await tx.notification.create({
-      data: {
-        userId: provider.ownerId,
-        type: "VERIFICATION_DECISION",
-        title: isApprove
-          ? "Verifikasi Penyedia Disetujui"
-          : "Pengajuan Verifikasi Perlu Revisi",
-        body: isApprove
-          ? `Selamat! Penyedia les ${provider.name} telah diverifikasi dan kini menampilkan lencana Terverifikasi.`
-          : `Pengajuan verifikasi ${provider.name} ditolak: ${trimmedReason}`,
-        link: "/provider/verification",
-      },
+    await notifyUser(tx, {
+      userId: provider.ownerId,
+      type: "VERIFICATION_DECISION",
+      title: isApprove
+        ? "Verifikasi Penyedia Disetujui"
+        : "Pengajuan Verifikasi Perlu Revisi",
+      body: isApprove
+        ? `Selamat! Penyedia les ${provider.name} telah diverifikasi dan kini menampilkan lencana Terverifikasi.`
+        : `Pengajuan verifikasi ${provider.name} ditolak: ${trimmedReason}`,
+      link: "/provider/verification",
     });
 
     return updated;
