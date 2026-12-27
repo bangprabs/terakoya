@@ -78,27 +78,37 @@ const ROLE_NAV_ITEMS: Record<Exclude<AppShellMode, "public">, NavItem[]> = {
     { href: "/explore", label: "Cari Les", mobileLabel: "Cari", icon: "explore" },
   ],
   tutor: [
-    { href: "/tutor", label: "Jadwal", icon: "calendar" },
-    { href: "/tutor/availability", label: "Ketersediaan", icon: "settings" },
+    { href: "/tutor", label: "Jadwal Mengajar", mobileLabel: "Jadwal", icon: "calendar" },
   ],
   provider: [
     { href: "/provider", label: "Ringkasan", group: "Operasional", icon: "dashboard" },
     { href: "/provider/programs", label: "Program", group: "Operasional", icon: "programs" },
-    { href: "/provider/bookings", label: "Pendaftaran", group: "Operasional", icon: "bookings" },
+    { href: "/provider/enrollments", label: "Pendaftaran", group: "Operasional", icon: "bookings" },
     { href: "/provider/tutors", label: "Tutor", group: "Operasional", icon: "tutors" },
-    { href: "/provider/profile", label: "Profil Publik", group: "Usaha", icon: "profile" },
-    { href: "/provider/verification", label: "Verifikasi", group: "Usaha", icon: "verify" },
-    { href: "/provider/invoices", label: "Tagihan", group: "Keuangan", icon: "invoices" },
+    { href: "/provider/profile", label: "Profil & Verifikasi", group: "Usaha", icon: "profile" },
     { href: "/provider/finance", label: "Saldo & Payout", group: "Keuangan", icon: "finance" },
+    { href: "/tutor", label: "Jadwal Mengajar", group: "Mengajar", icon: "calendar" },
   ],
   admin: [
-    { href: "/admin", label: "Ringkasan", group: "Moderasi", icon: "dashboard" },
-    { href: "/admin/verifications", label: "Verifikasi Penyedia", group: "Moderasi", icon: "verify" },
-    { href: "/admin/payouts", label: "Pencairan Dana", group: "Keuangan", icon: "finance" },
-    { href: "/admin/subjects", label: "Mata Pelajaran", group: "Master Data", icon: "programs" },
-    { href: "/admin/settings", label: "Pengaturan Platform", group: "Master Data", icon: "settings" },
+    { href: "/admin", label: "Panel Admin", group: "Moderasi", icon: "verify" },
+    { href: "/explore", label: "Direktori Publik", group: "Platform", icon: "explore" },
   ],
 };
+
+function normalizeNotificationLink(link: string): string {
+  switch (link) {
+    case "/provider/invoices":
+      return "/provider/enrollments?tab=payments";
+    case "/provider/bookings":
+      return "/provider/enrollments";
+    case "/provider/verification":
+      return "/provider/profile#verifikasi";
+    case "/tutor/sessions":
+      return "/tutor";
+    default:
+      return link;
+  }
+}
 
 function isNavActive(pathname: string, href: string): boolean {
   if (href === "/" || href === "/parent" || href === "/tutor" || href === "/provider" || href === "/admin") {
@@ -195,7 +205,7 @@ function NotificationButton() {
     }
     setOpen(false);
     if (isSafeRelativePath(item.link)) {
-      router.push(item.link);
+      router.push(normalizeNotificationLink(item.link));
     }
   };
 

@@ -3,6 +3,7 @@ import type {
   EducationLevel,
   EnrollmentStatus,
   InvoiceStatus,
+  LedgerEntryType,
   NotificationType,
   PaginationMeta,
   PaymentMethod,
@@ -10,6 +11,7 @@ import type {
   ProgramType,
   SessionStatus,
   UserRole,
+  VerificationDocType,
   VerificationStatus,
 } from "@terakoya/shared";
 
@@ -18,6 +20,7 @@ export type {
   EducationLevel,
   EnrollmentStatus,
   InvoiceStatus,
+  LedgerEntryType,
   NotificationType,
   PaginationMeta,
   PaymentMethod,
@@ -25,6 +28,7 @@ export type {
   ProgramType,
   SessionStatus,
   UserRole,
+  VerificationDocType,
   VerificationStatus,
 };
 
@@ -576,4 +580,361 @@ export interface ReviewUpsertResponse {
     avgRating: number;
     reviewCount: number;
   };
+}
+
+export interface VerificationDocumentItem {
+  id: string;
+  docType: VerificationDocType;
+  fileUrl: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface ProviderProfile {
+  id: string;
+  ownerId: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  educationBackground: string | null;
+  teachingMethod: string | null;
+  city: string;
+  district: string;
+  address: string | null;
+  mapsUrl: string | null;
+  whatsappNumber: string | null;
+  photos: string[];
+  bankName: string | null;
+  bankAccountNumber: string | null;
+  bankAccountHolder: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+  rejectionReason: string | null;
+  isPublished: boolean;
+  avgRating: number;
+  reviewCount: number;
+  createdAt: string;
+  updatedAt: string;
+  verificationDocuments: VerificationDocumentItem[];
+}
+
+export interface ProviderPhotoUploadResult {
+  url: string;
+  photos: string[];
+}
+
+export interface VerificationDocUploadResult {
+  document: VerificationDocumentItem;
+  verificationStatus: VerificationStatus;
+}
+
+export interface ProviderTutorItem {
+  id: string;
+  providerId: string;
+  userId: string;
+  displayName: string;
+  bio: string | null;
+  education: string | null;
+  specialties: string | null;
+  isOwnerTutor: boolean;
+  canManageAvailability: boolean;
+  isActive: boolean;
+  email: string;
+  fullName: string;
+  phone: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProviderPackageOptionItem {
+  id: string;
+  label: string;
+  sessionCount: number;
+  price: number;
+  isActive: boolean;
+}
+
+export interface ProviderProgramItem {
+  id: string;
+  providerId: string;
+  tutorId: string;
+  subjectId: string;
+  title: string;
+  description: string | null;
+  syllabus: string | null;
+  level: EducationLevel;
+  type: ProgramType;
+  maxStudents: number;
+  durationMinutes: number;
+  packagePrice: number;
+  sessionsPerPackage: number;
+  trialEnabled: boolean;
+  trialPrice: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  subject: SubjectChip;
+  tutor: {
+    id: string;
+    displayName: string;
+    isOwnerTutor: boolean;
+    isActive: boolean;
+  };
+  scheduleRules: ScheduleRuleItem[];
+  packageOptions: ProviderPackageOptionItem[];
+}
+
+export interface TutorAvailabilitySlot {
+  id: string;
+  tutorId: string;
+  dayOfWeek: number;
+  startMinute: number;
+  endMinute: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TutorBlackoutDate {
+  id: string;
+  tutorId: string;
+  date: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface ProviderLedgerEntry {
+  id: string;
+  providerId: string;
+  invoiceId: string | null;
+  payoutRequestId: string | null;
+  type: LedgerEntryType | string;
+  amount: number;
+  description: string;
+  createdAt: string;
+  invoice: {
+    id: string;
+    invoiceNumber: string;
+  } | null;
+  payoutRequest: {
+    id: string;
+    status: PayoutStatus;
+    transferReference: string | null;
+  } | null;
+}
+
+export interface ProviderPayoutRequest {
+  id: string;
+  providerId: string;
+  amount: number;
+  bankName: string;
+  bankAccountNumber: string;
+  bankAccountHolder: string;
+  status: PayoutStatus;
+  transferReference: string | null;
+  rejectionReason: string | null;
+  processedById: string | null;
+  processedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProviderFinanceSummary {
+  verificationStatus: VerificationStatus;
+  canRequestPayout: boolean;
+  bankAccount: ProviderBankDetails;
+  availableBalance: number;
+  pendingPayout: number;
+  totalOnlineRevenue: number;
+  totalOfflineRevenue: number;
+  totalPlatformFees: number;
+  totalWithdrawn: number;
+  ledgerEntries: ProviderLedgerEntry[];
+  payoutRequests: ProviderPayoutRequest[];
+}
+
+export interface TutorSessionReportDetail {
+  id: string;
+  attendance: AttendanceStatus;
+  comprehensionScore: number | null;
+  homework: string | null;
+  parentNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TutorSessionRosterItem {
+  childId: string;
+  childName: string;
+  childLevel: EducationLevel;
+  enrollmentId: string;
+  enrollmentStatus: EnrollmentStatus;
+  isTrial: boolean;
+  totalSessions: number;
+  consumedSessions: number;
+  parentId: string;
+  parentName: string;
+  parentPhone: string | null;
+  report: TutorSessionReportDetail | null;
+}
+
+export interface TutorSessionItem {
+  id: string;
+  programId: string;
+  tutorId: string;
+  enrollmentId: string | null;
+  startAt: string;
+  endAt: string;
+  status: SessionStatus;
+  topicSummary: string | null;
+  classNotes: string | null;
+  cancelReason: string | null;
+  rescheduleReason: string | null;
+  completedAt: string | null;
+  program: {
+    id: string;
+    title: string;
+    type: ProgramType;
+    level: EducationLevel;
+    durationMinutes: number;
+    maxStudents: number;
+    subject: SubjectChip;
+    provider: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+  };
+  tutor: {
+    id: string;
+    displayName: string;
+  };
+  attendanceReports: Array<{
+    id: string;
+    sessionId: string;
+    enrollmentId: string;
+    childId: string;
+    attendance: AttendanceStatus;
+    comprehensionScore: number | null;
+    homework: string | null;
+    parentNote: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  roster: TutorSessionRosterItem[];
+}
+
+export interface SubmitSessionReportPayload {
+  topicSummary: string;
+  classNotes: string | null;
+  reports: Array<{
+    childId: string;
+    enrollmentId: string;
+    attendance: AttendanceStatus;
+    comprehensionScore: number | null;
+    homework: string | null;
+    parentNote: string | null;
+  }>;
+}
+
+export interface RescheduleWarning {
+  childId: string;
+  childName: string;
+  reason: string;
+}
+
+export interface RescheduleSessionResult {
+  session: {
+    id: string;
+    startAt: string;
+    endAt: string;
+    status: SessionStatus;
+    rescheduleReason: string | null;
+  };
+  warnings: RescheduleWarning[];
+}
+
+export interface CancelSessionResult {
+  session: {
+    id: string;
+    status: SessionStatus;
+    cancelReason: string | null;
+  };
+  makeupRequired: boolean;
+  notifiedParentCount: number;
+}
+
+export interface AdminVerificationItem {
+  id: string;
+  name: string;
+  slug: string;
+  city: string;
+  district: string;
+  educationBackground: string | null;
+  verificationStatus: VerificationStatus;
+  verifiedAt: string | null;
+  verifiedById: string | null;
+  rejectionReason: string | null;
+  isPublished: boolean;
+  createdAt: string;
+  updatedAt: string;
+  owner: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  verificationDocuments: VerificationDocumentItem[];
+}
+
+export interface AdminPayoutItem extends ProviderPayoutRequest {
+  provider: {
+    id: string;
+    name: string;
+    slug: string;
+    city: string;
+    verificationStatus: VerificationStatus;
+  };
+  processedBy: {
+    id: string;
+    fullName: string;
+    email: string;
+  } | null;
+}
+
+export interface PlatformSettings {
+  id: string;
+  platformFeePercent: number;
+  invoiceExpiryHours: number;
+  manualVerificationHours: number;
+  updatedAt?: string;
+}
+
+export interface AdminReviewItem {
+  id: string;
+  providerId: string;
+  parentId: string;
+  rating: number;
+  comment: string | null;
+  isHidden: boolean;
+  moderationNote: string | null;
+  moderatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  provider: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  parent: {
+    id: string;
+    fullName: string;
+    email: string;
+  };
+  moderatedBy: {
+    id: string;
+    fullName: string;
+  } | null;
 }

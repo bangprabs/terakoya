@@ -4,12 +4,14 @@ import type {
   EducationLevel,
   EnrollmentStatus,
   InvoiceStatus,
+  LedgerEntryType,
   PaymentMethod,
   PayoutStatus,
   ProgramType,
   ScheduleRuleItem,
   SessionStatus,
   UserRole,
+  VerificationDocType,
   VerificationStatus,
 } from "./types";
 
@@ -64,6 +66,26 @@ export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
   COMPLETED: "Selesai",
   REJECTED: "Ditolak",
 };
+
+export const VERIFICATION_DOC_TYPE_LABELS: Record<VerificationDocType, string> = {
+  IJAZAH: "Ijazah",
+  SERTIFIKAT: "Sertifikat Pengajar",
+  KTP: "KTP / Identitas",
+  OTHER: "Dokumen Pendukung",
+};
+
+export const LEDGER_ENTRY_TYPE_LABELS: Record<LedgerEntryType, string> = {
+  NET_PROVIDER_CREDIT: "Pendapatan Bersih Online",
+  PLATFORM_FEE: "Komisi Platform",
+  REFUND_DEBIT_PROVIDER: "Pembalikan Refund",
+  REFUND_REVERSAL_FEE: "Pengembalian Komisi",
+  PAYOUT_DEBIT: "Penarikan Dana",
+  PAYOUT_REVERSAL: "Pengembalian Penarikan",
+};
+
+export function getLedgerEntryTypeLabel(type: LedgerEntryType | string): string {
+  return LEDGER_ENTRY_TYPE_LABELS[type as LedgerEntryType] ?? type;
+}
 
 export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
   PRESENT: "Hadir",
@@ -213,6 +235,44 @@ export function getJakartaMonthKey(iso: string | Date): string {
   const date = iso instanceof Date ? iso : new Date(iso);
   const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
   return shifted.toISOString().slice(0, 7);
+}
+
+export function formatMinutesToTimeInput(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(1440, Math.floor(totalMinutes)));
+  const hours = Math.floor(clamped / 60);
+  const minutes = clamped % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function parseTimeInputToMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+export function isoToWibDatetimeLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 16);
+}
+
+export function wibDatetimeLocalToIso(value: string): string | null {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return null;
+  const iso = `${trimmed}:00+07:00`;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function formatMonthLabelId(monthKey: string): string {
