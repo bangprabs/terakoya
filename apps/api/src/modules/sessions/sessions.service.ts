@@ -14,6 +14,8 @@ import {
 
 const HOUR_MS = 60 * 60 * 1000;
 const RESCHEDULE_CUTOFF_MS = 12 * HOUR_MS;
+const AUTO_EXCUSED_RESCHEDULE_NOTE =
+  "Izin otomatis karena bentrok jadwal saat kelas grup dijadwalkan ulang.";
 
 const ATTENDANCE_LABELS_ID: Record<AttendanceStatus, string> = {
   PRESENT: "Hadir",
@@ -546,6 +548,13 @@ export async function submitSessionReport(
       }
 
       const existingReport = existingReportByChild.get(item.childId);
+      if (existingReport && existingReport.enrollmentId !== item.enrollmentId) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Laporan yang sudah ada terikat pada pendaftaran berbeda dan tidak dapat dipindahkan.",
+          400
+        );
+      }
       if (
         enrollment.status !== "ACTIVE" &&
         !(enrollment.status === "COMPLETED" && existingReport)
@@ -564,6 +573,15 @@ export async function submitSessionReport(
         : 0;
       const newConsumed = consumesQuota(item.attendance) ? 1 : 0;
       const delta = newConsumed - oldConsumed;
+      const nextConsumed = Math.max(0, enrollment.consumedSessions + delta);
+
+      if (delta > 0 && nextConsumed > enrollment.totalSessions) {
+        throw new AppError(
+          "ENROLLMENT_QUOTA_EXCEEDED",
+          "Jumlah sesi terpakai akan melebihi total kuota pendaftaran.",
+          409
+        );
+      }
 
       await tx.sessionAttendanceReport.upsert({
         where: {
@@ -590,7 +608,6 @@ export async function submitSessionReport(
         },
       });
 
-      const nextConsumed = Math.max(0, enrollment.consumedSessions + delta);
       let nextStatus = enrollment.status;
       let completedAt = enrollment.completedAt;
 
@@ -1080,30 +1097,41 @@ export async function rescheduleSession(
           update: {
             enrollmentId: enrollment.id,
             attendance: "EXCUSED",
-            parentNote:
-              "Izin otomatis karena bentrok jadwal saat kelas grup dijadwalkan ulang.",
+            parentNote: AUTO_EXCUSED_RESCHEDULE_NOTE,
           },
           create: {
             sessionId: session.id,
             enrollmentId: enrollment.id,
             childId: enrollment.childId,
             attendance: "EXCUSED",
-            parentNote:
-              "Izin otomatis karena bentrok jadwal saat kelas grup dijadwalkan ulang.",
+            parentNote: AUTO_EXCUSED_RESCHEDULE_NOTE,
+          },
+        });
+      } else if (!isConflicted) {
+        await tx.sessionAttendanceReport.deleteMany({
+          where: {
+            sessionId: session.id,
+            childId: enrollment.childId,
+            attendance: "EXCUSED",
+            parentNote: AUTO_EXCUSED_RESCHEDULE_NOTE,
           },
         });
       }
 
       const reasonSuffix = trimmedReason ? ` Alasan: ${trimmedReason}.` : "";
+      const body = isConflicted
+        ? enrollment.status === "ACTIVE"
+          ? `Sesi "${session.program.title}" untuk ${enrollment.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix} Karena bentrok dengan jadwal lain, kehadiran ${enrollment.child.fullName} otomatis dicatat Izin dan tidak memotong kuota sesi.`
+          : `Sesi "${session.program.title}" untuk ${enrollment.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix} Jadwal baru ini bertabrakan dengan jadwal lain milik ${enrollment.child.fullName}. Mohon periksa kembali sebelum menyelesaikan pembayaran.`
+        : `Sesi "${session.program.title}" untuk ${enrollment.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix}`;
+
       await notifyUser(tx, {
         userId: enrollment.child.parentId,
         type: "SESSION_RESCHEDULED",
         title: isConflicted
           ? "Jadwal Grup Berubah (Bentrok Jadwal Anak)"
           : "Jadwal Kelas Grup Diperbarui",
-        body: isConflicted
-          ? `Sesi "${session.program.title}" untuk ${enrollment.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix} Karena bentrok dengan jadwal lain, kehadiran ${enrollment.child.fullName} otomatis dicatat Izin dan tidak memotong kuota sesi.`
-          : `Sesi "${session.program.title}" untuk ${enrollment.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix}`,
+        body,
         link: `/parent/children/${enrollment.child.id}`,
       });
     }

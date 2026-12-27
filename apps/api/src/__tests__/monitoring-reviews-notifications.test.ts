@@ -859,6 +859,214 @@ describe("Task 7: monitoring, tutor reporting, rescheduling, reviews, notificati
       .set("Authorization", `Bearer ${parentB.token}`);
     expect(notifA.body.data.items.some((n: { type: string }) => n.type === "SESSION_RESCHEDULED")).toBe(true);
     expect(notifB.body.data.items.some((n: { type: string }) => n.type === "SESSION_RESCHEDULED")).toBe(true);
+
+    // Add a PENDING_PAYMENT child C whose schedule also conflicts at 16:30-17:30, then reschedule to 16:30 -> verify copy does NOT say "Izin"
+    const parentC = await registerParent("parent-grp-c", "Ibu Wati");
+    const childC = await createChild(parentC.token, "Rina", "PAUD_TK");
+    await prisma.enrollment.create({
+      data: {
+        providerId: owner.providerId,
+        programId: grpProgramId,
+        parentId: parentC.id,
+        childId: childC.id,
+        status: "PENDING_PAYMENT",
+        totalSessions: 4,
+        consumedSessions: 0,
+        price: 200000,
+        startAt: oldStart,
+        expiresAt: new Date(Date.now() + HOUR_MS),
+      },
+    });
+    const otherEnrollC = await prisma.enrollment.create({
+      data: {
+        providerId: otherOwner.providerId,
+        programId: otherProgRes.body.data.id,
+        parentId: parentC.id,
+        childId: childC.id,
+        status: "ACTIVE",
+        totalSessions: 1,
+        consumedSessions: 0,
+        price: 100000,
+        startAt: newStart,
+      },
+    });
+    await prisma.classSession.create({
+      data: {
+        programId: otherProgRes.body.data.id,
+        tutorId: otherOwner.tutorId,
+        enrollmentId: otherEnrollC.id,
+        startAt: jakartaDateTimeToUtc(wedKey, 16 * 60 + 45),
+        endAt: jakartaDateTimeToUtc(wedKey, 17 * 60 + 45),
+        status: "SCHEDULED",
+      },
+    });
+
+    const reschedPendingConflict = await request(app)
+      .post(`/api/v1/sessions/${grpSession.id}/reschedule`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        newStartAt: jakartaDateTimeToUtc(wedKey, 16 * 60 + 20).toISOString(),
+        reason: "Mundur 20 menit",
+      });
+    expect(reschedPendingConflict.status).toBe(200);
+    expect(
+      reschedPendingConflict.body.data.warnings.some((w: { childId: string }) => w.childId === childC.id)
+    ).toBe(true);
+    const reportForPendingC = await prisma.sessionAttendanceReport.findUnique({
+      where: { sessionId_childId: { sessionId: grpSession.id, childId: childC.id } },
+    });
+    expect(reportForPendingC).toBeNull();
+    const notifC = await request(app)
+      .get("/api/v1/notifications")
+      .set("Authorization", `Bearer ${parentC.token}`);
+    const latestNotifC = notifC.body.data.items.find(
+      (n: { type: string }) => n.type === "SESSION_RESCHEDULED"
+    );
+    expect(latestNotifC).toBeDefined();
+    expect(latestNotifC.body).not.toMatch(/dicatat Izin/i);
+    expect(latestNotifC.body).toMatch(/pembayaran/i);
+
+    // Reschedule again to a non-conflicting time (19:00-20:00) -> stale auto-EXCUSED report for childA must be deleted
+    const reschedClear = await request(app)
+      .post(`/api/v1/sessions/${grpSession.id}/reschedule`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        newStartAt: jakartaDateTimeToUtc(wedKey, 19 * 60).toISOString(),
+        reason: "Pindah ke malam agar semua bisa ikut",
+      });
+    expect(reschedClear.status).toBe(200);
+    expect(reschedClear.body.data.warnings.length).toBe(0);
+    const excusedAfterClear = await prisma.sessionAttendanceReport.findUnique({
+      where: { sessionId_childId: { sessionId: grpSession.id, childId: childA.id } },
+    });
+    expect(excusedAfterClear).toBeNull();
+  });
+
+  it("rejects report update with mismatched enrollmentId and rejects EXCUSED -> PRESENT when quota would exceed totalSessions", async () => {
+    const subject = await createSubject("Fisika");
+    const owner = await registerProviderOwner("owner-rep-guard", "Bimbel Guard");
+    const parent = await registerParent("parent-rep-guard", "Bapak Rudi");
+    const child = await createChild(parent.token, "Tegar", "SMA");
+
+    const progRes = await request(app)
+      .post("/api/v1/provider/programs")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        tutorId: owner.tutorId,
+        subjectId: subject.id,
+        title: "Fisika Grup Guard",
+        level: "SMA",
+        type: "GROUP",
+        maxStudents: 5,
+        durationMinutes: 60,
+        packagePrice: 200000,
+        sessionsPerPackage: 1,
+        scheduleRules: [{ dayOfWeek: 4, startMinute: 16 * 60, endMinute: 17 * 60 }],
+      });
+    expect(progRes.status).toBe(201);
+    const programId = progRes.body.data.id as string;
+
+    const thuKey = nextWeekdayDateKey(4, 4);
+    const startAt = jakartaDateTimeToUtc(thuKey, 16 * 60);
+    const session = await prisma.classSession.findFirstOrThrow({
+      where: { programId, startAt },
+    });
+
+    const enrollOriginal = await prisma.enrollment.create({
+      data: {
+        providerId: owner.providerId,
+        programId,
+        parentId: parent.id,
+        childId: child.id,
+        status: "ACTIVE",
+        totalSessions: 1,
+        consumedSessions: 0,
+        price: 200000,
+        startAt,
+      },
+    });
+    const enrollRenewal = await prisma.enrollment.create({
+      data: {
+        providerId: owner.providerId,
+        programId,
+        parentId: parent.id,
+        childId: child.id,
+        status: "ACTIVE",
+        totalSessions: 1,
+        consumedSessions: 0,
+        price: 200000,
+        startAt: new Date(startAt.getTime() + 7 * DAY_MS),
+      },
+    });
+
+    // Initial report: EXCUSED on enrollOriginal (consumedSessions stays 0)
+    const initial = await request(app)
+      .post(`/api/v1/sessions/${session.id}/report`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        topicSummary: "Kinematika dasar",
+        reports: [
+          {
+            childId: child.id,
+            enrollmentId: enrollOriginal.id,
+            attendance: "EXCUSED",
+            parentNote: "Izin acara sekolah.",
+          },
+        ],
+      });
+    expect(initial.status).toBe(200);
+
+    // Updating the same (sessionId, childId) report with a different enrollmentId must fail 400
+    const mismatchRes = await request(app)
+      .post(`/api/v1/sessions/${session.id}/report`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        topicSummary: "Kinematika dasar revisi",
+        reports: [
+          {
+            childId: child.id,
+            enrollmentId: enrollRenewal.id,
+            attendance: "PRESENT",
+          },
+        ],
+      });
+    expect(mismatchRes.status).toBe(400);
+    expect(mismatchRes.body.error.code).toBe("VALIDATION_ERROR");
+
+    // Verify neither enrollment quota was corrupted
+    const origCheck = await prisma.enrollment.findUniqueOrThrow({ where: { id: enrollOriginal.id } });
+    const renCheck = await prisma.enrollment.findUniqueOrThrow({ where: { id: enrollRenewal.id } });
+    expect(origCheck.consumedSessions).toBe(0);
+    expect(renCheck.consumedSessions).toBe(0);
+
+    // Mark enrollOriginal COMPLETED at 1/1 via another session, then attempt EXCUSED -> PRESENT on original report
+    await prisma.enrollment.update({
+      where: { id: enrollOriginal.id },
+      data: { consumedSessions: 1, status: "COMPLETED", completedAt: new Date() },
+    });
+
+    const overflowRes = await request(app)
+      .post(`/api/v1/sessions/${session.id}/report`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        topicSummary: "Kinematika dasar revisi 2",
+        reports: [
+          {
+            childId: child.id,
+            enrollmentId: enrollOriginal.id,
+            attendance: "PRESENT",
+          },
+        ],
+      });
+    expect(overflowRes.status).toBe(409);
+    expect(overflowRes.body.error.code).toBe("ENROLLMENT_QUOTA_EXCEEDED");
+
+    const origAfterOverflow = await prisma.enrollment.findUniqueOrThrow({ where: { id: enrollOriginal.id } });
+    expect(origAfterOverflow.consumedSessions).toBe(1);
+    const reportStillExcused = await prisma.sessionAttendanceReport.findUnique({
+      where: { sessionId_childId: { sessionId: session.id, childId: child.id } },
+    });
+    expect(reportStillExcused?.attendance).toBe("EXCUSED");
   });
 
   it("enforces verified enrollment for reviews, updates provider rating atomically, and supports admin moderation", async () => {
