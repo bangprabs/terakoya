@@ -3,6 +3,7 @@ import type { ScheduleRuleInput } from "@terakoya/shared";
 import { prisma } from "../../lib/prisma";
 import { AppError } from "../../lib/response";
 import type { AuthUser } from "../../middleware/auth";
+import { releaseExpiredInvoices } from "../bookings/expiry.service";
 
 export type DbClient = Prisma.TransactionClient | PrismaClient;
 
@@ -962,6 +963,7 @@ export async function listUpcomingGroupSessionsWithSeats(
     "Program kelas grup tidak ditemukan."
   );
 
+  await releaseExpiredInvoices();
   await ensureRollingGroupSessions(prisma, program.id, horizonWeeks);
 
   const now = new Date();
@@ -1087,6 +1089,8 @@ export async function getAvailablePrivateSlots(
     user,
     "Program privat tidak ditemukan."
   );
+
+  await releaseExpiredInvoices();
 
   const rangeStartUtc = jakartaDateTimeToUtc(fromKey, 0);
   const rangeEndUtc = jakartaDateTimeToUtc(addDaysToDateKey(toKey, 1), 0);

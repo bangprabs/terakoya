@@ -8,6 +8,10 @@ import { fail, ok } from "./lib/response";
 import { errorHandler } from "./middleware/error";
 import { adminRouter } from "./modules/admin/admin.routes";
 import { authRouter } from "./modules/auth/auth.routes";
+import {
+  bookingsRouter,
+  enrollmentsRouter,
+} from "./modules/bookings/bookings.routes";
 import { childrenRouter } from "./modules/children/children.routes";
 import {
   providerProgramsRouter,
@@ -74,6 +78,8 @@ export function createApp(): Express {
 
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/children", childrenRouter);
+  app.use("/api/v1/bookings", bookingsRouter);
+  app.use("/api/v1/enrollments", enrollmentsRouter);
   app.use("/api/v1/provider/programs", providerProgramsRouter);
   app.use("/api/v1/provider", providerRouter);
   app.use("/api/v1/tutors", tutorAvailabilityRouter);
