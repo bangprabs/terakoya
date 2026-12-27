@@ -1,3 +1,4 @@
+import React, { useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TerakoyaLogo } from "@/components/brand/TerakoyaLogo";
@@ -6,6 +7,7 @@ import {
   DiscoveryFilters,
   type DiscoveryFilterValues,
 } from "@/components/discovery/DiscoveryFilters";
+import { Modal, StatusBadge } from "@/components/ui";
 import { buildWhatsAppShareUrl } from "@/lib/whatsapp";
 import type { DiscoveryProviderItem, SubjectItem } from "@/lib/types";
 
@@ -144,5 +146,62 @@ describe("DiscoveryFilters", () => {
     expect(handleChange).toHaveBeenCalledWith(
       expect.objectContaining({ verifiedOnly: true })
     );
+  });
+});
+
+describe("Modal", () => {
+  it("keeps focus inside an input across parent re-renders with inline onClose and closes on Escape", () => {
+    const onClosed = vi.fn();
+
+    function ModalHarness() {
+      const [open, setOpen] = useState(true);
+      const [value, setValue] = useState("");
+      return (
+        <Modal
+          open={open}
+          onClose={() => {
+            setOpen(false);
+            onClosed();
+          }}
+          title="Form Uji"
+        >
+          <label htmlFor="modal-name">Nama Anak</label>
+          <input
+            id="modal-name"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </Modal>
+      );
+    }
+
+    render(<ModalHarness />);
+    const input = screen.getByLabelText("Nama Anak");
+    input.focus();
+    expect(input).toHaveFocus();
+
+    fireEvent.change(input, { target: { value: "A" } });
+    fireEvent.change(input, { target: { value: "Al" } });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Al");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("StatusBadge", () => {
+  it("renders Ditolak for payout REJECTED and Perlu Revisi for verification REJECTED", () => {
+    const { rerender } = render(
+      <StatusBadge status="REJECTED" domain="payout" />
+    );
+    expect(screen.getByText("Ditolak")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="REJECTED" domain="verification" />);
+    expect(screen.getByText("Perlu Revisi")).toBeInTheDocument();
+
+    rerender(<StatusBadge status="REJECTED" />);
+    expect(screen.getByText("Perlu Revisi")).toBeInTheDocument();
   });
 });

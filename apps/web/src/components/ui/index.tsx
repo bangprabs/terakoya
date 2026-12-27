@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ATTENDANCE_STATUS_LABELS,
   ENROLLMENT_STATUS_LABELS,
   INVOICE_STATUS_LABELS,
   PAYOUT_STATUS_LABELS,
@@ -145,104 +146,86 @@ export function Badge({
   );
 }
 
-const STATUS_META: Record<
-  string,
-  { label: string; tone: BadgeTone; icon: "verified" | "pending" | "unverified" | "danger" | "active" }
-> = {
-  VERIFIED: {
-    label: VERIFICATION_STATUS_LABELS.VERIFIED,
-    tone: "matcha",
-    icon: "verified",
+export type StatusBadgeDomain =
+  | "verification"
+  | "payout"
+  | "enrollment"
+  | "invoice"
+  | "session"
+  | "attendance";
+
+interface StatusMetaEntry {
+  label: string;
+  tone: BadgeTone;
+  icon: "verified" | "pending" | "unverified" | "danger" | "active";
+}
+
+const DOMAIN_STATUS_META: Record<StatusBadgeDomain, Record<string, StatusMetaEntry>> = {
+  verification: {
+    VERIFIED: { label: VERIFICATION_STATUS_LABELS.VERIFIED, tone: "matcha", icon: "verified" },
+    PENDING_VERIFICATION: { label: VERIFICATION_STATUS_LABELS.PENDING_VERIFICATION, tone: "amber", icon: "pending" },
+    UNVERIFIED: { label: VERIFICATION_STATUS_LABELS.UNVERIFIED, tone: "neutral", icon: "unverified" },
+    REJECTED: { label: VERIFICATION_STATUS_LABELS.REJECTED, tone: "danger", icon: "danger" },
   },
-  PENDING_VERIFICATION: {
-    label: VERIFICATION_STATUS_LABELS.PENDING_VERIFICATION,
-    tone: "amber",
-    icon: "pending",
+  payout: {
+    PENDING: { label: PAYOUT_STATUS_LABELS.PENDING, tone: "amber", icon: "pending" },
+    COMPLETED: { label: PAYOUT_STATUS_LABELS.COMPLETED, tone: "matcha", icon: "active" },
+    REJECTED: { label: PAYOUT_STATUS_LABELS.REJECTED, tone: "danger", icon: "danger" },
   },
-  UNVERIFIED: {
-    label: VERIFICATION_STATUS_LABELS.UNVERIFIED,
-    tone: "neutral",
-    icon: "unverified",
+  enrollment: {
+    PENDING_PAYMENT: { label: ENROLLMENT_STATUS_LABELS.PENDING_PAYMENT, tone: "amber", icon: "pending" },
+    ACTIVE: { label: ENROLLMENT_STATUS_LABELS.ACTIVE, tone: "matcha", icon: "active" },
+    COMPLETED: { label: ENROLLMENT_STATUS_LABELS.COMPLETED, tone: "matcha", icon: "active" },
+    CANCELLED: { label: ENROLLMENT_STATUS_LABELS.CANCELLED, tone: "danger", icon: "danger" },
+    EXPIRED: { label: ENROLLMENT_STATUS_LABELS.EXPIRED, tone: "neutral", icon: "unverified" },
   },
-  REJECTED: {
-    label: VERIFICATION_STATUS_LABELS.REJECTED,
-    tone: "danger",
-    icon: "danger",
+  invoice: {
+    UNPAID: { label: INVOICE_STATUS_LABELS.UNPAID, tone: "amber", icon: "pending" },
+    AWAITING_VERIFICATION: { label: INVOICE_STATUS_LABELS.AWAITING_VERIFICATION, tone: "amber", icon: "pending" },
+    PAID: { label: INVOICE_STATUS_LABELS.PAID, tone: "matcha", icon: "active" },
+    EXPIRED: { label: INVOICE_STATUS_LABELS.EXPIRED, tone: "neutral", icon: "unverified" },
+    CANCELLED: { label: INVOICE_STATUS_LABELS.CANCELLED, tone: "danger", icon: "danger" },
+    REFUNDED: { label: INVOICE_STATUS_LABELS.REFUNDED, tone: "sumi", icon: "unverified" },
   },
-  ACTIVE: {
-    label: ENROLLMENT_STATUS_LABELS.ACTIVE,
-    tone: "matcha",
-    icon: "active",
+  session: {
+    SCHEDULED: { label: SESSION_STATUS_LABELS.SCHEDULED, tone: "sumi", icon: "pending" },
+    COMPLETED: { label: SESSION_STATUS_LABELS.COMPLETED, tone: "matcha", icon: "active" },
+    CANCELLED: { label: SESSION_STATUS_LABELS.CANCELLED, tone: "danger", icon: "danger" },
+    RESCHEDULED: { label: SESSION_STATUS_LABELS.RESCHEDULED, tone: "amber", icon: "pending" },
   },
-  COMPLETED: {
-    label: SESSION_STATUS_LABELS.COMPLETED,
-    tone: "matcha",
-    icon: "active",
+  attendance: {
+    PRESENT: { label: ATTENDANCE_STATUS_LABELS.PRESENT, tone: "matcha", icon: "active" },
+    LATE: { label: ATTENDANCE_STATUS_LABELS.LATE, tone: "amber", icon: "pending" },
+    EXCUSED: { label: ATTENDANCE_STATUS_LABELS.EXCUSED, tone: "sumi", icon: "unverified" },
+    ABSENT: { label: ATTENDANCE_STATUS_LABELS.ABSENT, tone: "danger", icon: "danger" },
   },
-  PAID: {
-    label: INVOICE_STATUS_LABELS.PAID,
-    tone: "matcha",
-    icon: "active",
-  },
-  SCHEDULED: {
-    label: SESSION_STATUS_LABELS.SCHEDULED,
-    tone: "sumi",
-    icon: "pending",
-  },
-  RESCHEDULED: {
-    label: SESSION_STATUS_LABELS.RESCHEDULED,
-    tone: "amber",
-    icon: "pending",
-  },
-  PENDING_PAYMENT: {
-    label: ENROLLMENT_STATUS_LABELS.PENDING_PAYMENT,
-    tone: "amber",
-    icon: "pending",
-  },
-  UNPAID: {
-    label: INVOICE_STATUS_LABELS.UNPAID,
-    tone: "amber",
-    icon: "pending",
-  },
-  AWAITING_VERIFICATION: {
-    label: INVOICE_STATUS_LABELS.AWAITING_VERIFICATION,
-    tone: "amber",
-    icon: "pending",
-  },
-  PENDING: {
-    label: PAYOUT_STATUS_LABELS.PENDING,
-    tone: "amber",
-    icon: "pending",
-  },
-  CANCELLED: {
-    label: ENROLLMENT_STATUS_LABELS.CANCELLED,
-    tone: "danger",
-    icon: "danger",
-  },
-  EXPIRED: {
-    label: ENROLLMENT_STATUS_LABELS.EXPIRED,
-    tone: "neutral",
-    icon: "unverified",
-  },
-  REFUNDED: {
-    label: INVOICE_STATUS_LABELS.REFUNDED,
-    tone: "sumi",
-    icon: "unverified",
-  },
+};
+
+const STATUS_META: Record<string, StatusMetaEntry> = {
+  ...DOMAIN_STATUS_META.attendance,
+  ...DOMAIN_STATUS_META.session,
+  ...DOMAIN_STATUS_META.invoice,
+  ...DOMAIN_STATUS_META.enrollment,
+  ...DOMAIN_STATUS_META.payout,
+  ...DOMAIN_STATUS_META.verification,
 };
 
 export function StatusBadge({
   status,
+  domain,
   className = "",
 }: {
   status: string;
+  domain?: StatusBadgeDomain;
   className?: string;
 }) {
-  const meta = STATUS_META[status] ?? {
-    label: status,
-    tone: "neutral" as BadgeTone,
-    icon: "unverified" as const,
-  };
+  const meta =
+    (domain ? DOMAIN_STATUS_META[domain]?.[status] : undefined) ??
+    STATUS_META[status] ?? {
+      label: status,
+      tone: "neutral" as BadgeTone,
+      icon: "unverified" as const,
+    };
 
   return (
     <Badge tone={meta.tone} className={className}>
@@ -447,6 +430,11 @@ export function Modal({
   const descriptionId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -458,7 +446,7 @@ export function Modal({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -468,7 +456,7 @@ export function Modal({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

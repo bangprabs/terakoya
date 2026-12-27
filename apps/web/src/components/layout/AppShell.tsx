@@ -420,44 +420,42 @@ export function AppShell({
                 ) : null}
               </nav>
 
-              <div className="hidden items-center gap-2 md:flex">
-                {isLoading ? (
-                  <span className="text-xs text-sumi-muted">Memeriksa sesi...</span>
-                ) : user ? (
-                  <>
-                    <NotificationButton />
+              <div className="flex items-center gap-2">
+                {!isLoading && user ? <NotificationButton /> : null}
+
+                <div className="hidden items-center gap-2 md:flex">
+                  {isLoading ? (
+                    <span className="text-xs text-sumi-muted">Memeriksa sesi...</span>
+                  ) : user ? (
                     <Button variant="outline" size="sm" onClick={handleLogout}>
                       <LogOut className="h-4 w-4" aria-hidden="true" />
                       Keluar
                     </Button>
-                  </>
-                ) : (
-                  <>
-                    <Link
-                      href="/login"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-sand-border bg-warm px-4 text-sm font-semibold text-sumi hover:bg-sand"
-                    >
-                      Masuk
-                    </Link>
-                    <Link
-                      href="/register"
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-terracotta px-4 text-sm font-semibold text-warm hover:bg-terracotta-dark"
-                    >
-                      Daftar
-                    </Link>
-                  </>
-                )}
-              </div>
+                  ) : (
+                    <>
+                      <Link
+                        href="/login"
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-sand-border bg-warm px-4 text-sm font-semibold text-sumi hover:bg-sand"
+                      >
+                        Masuk
+                      </Link>
+                      <Link
+                        href="/register"
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-terracotta px-4 text-sm font-semibold text-warm hover:bg-terracotta-dark"
+                      >
+                        Daftar
+                      </Link>
+                    </>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-2 md:hidden">
-                {user ? <NotificationButton /> : null}
                 <button
                   ref={menuTriggerRef}
                   type="button"
                   onClick={() => setMobileMenuOpen((v) => !v)}
                   aria-expanded={mobileMenuOpen}
                   aria-label={mobileMenuOpen ? "Tutup menu" : "Buka menu"}
-                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-sand-line bg-warm px-3 text-sm font-semibold text-sumi hover:bg-sand"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-sand-line bg-warm px-3 text-sm font-semibold text-sumi hover:bg-sand md:hidden"
                 >
                   {mobileMenuOpen ? (
                     <X className="h-5 w-5" aria-hidden="true" />

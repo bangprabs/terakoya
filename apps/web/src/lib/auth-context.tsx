@@ -11,6 +11,7 @@ import React, {
 import type { RegisterInput } from "@terakoya/shared";
 import {
   AUTH_CLEARED_EVENT,
+  ApiClientError,
   apiClient,
   clearStoredTokens,
   getStoredTokens,
@@ -84,9 +85,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProviderSummary(me.provider ?? null);
       setTutorSummary(me.tutor ?? null);
       return me;
-    } catch {
-      clearStoredTokens(false);
-      resetAuthState();
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        clearStoredTokens(false);
+        resetAuthState();
+      }
       return null;
     }
   }, [resetAuthState]);

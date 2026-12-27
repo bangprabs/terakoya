@@ -1,5 +1,6 @@
 import { DAY_NAMES_ID, formatIdr, formatIndonesianDate } from "@terakoya/shared";
 import type {
+  AttendanceStatus,
   EducationLevel,
   EnrollmentStatus,
   InvoiceStatus,
@@ -61,6 +62,13 @@ export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
   PENDING: "Diproses",
   COMPLETED: "Selesai",
   REJECTED: "Ditolak",
+};
+
+export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
+  PRESENT: "Hadir",
+  LATE: "Terlambat",
+  EXCUSED: "Izin",
+  ABSENT: "Tidak Hadir",
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {

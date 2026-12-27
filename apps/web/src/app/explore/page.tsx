@@ -120,16 +120,17 @@ function ExploreContent() {
   const syncUrlAndSchedule = useCallback(
     (nextFilters: DiscoveryFilterValues, nextPage: number, immediate: boolean) => {
       const qs = buildSearchParams(nextFilters, nextPage).toString();
-      lastSyncedQsRef.current = qs;
-      router.replace(qs ? `/explore?${qs}` : "/explore", { scroll: false });
+      const applySync = () => {
+        lastSyncedQsRef.current = qs;
+        router.replace(qs ? `/explore?${qs}` : "/explore", { scroll: false });
+        setDebouncedKey(qs);
+      };
 
       if (timerRef.current) clearTimeout(timerRef.current);
       if (immediate) {
-        setDebouncedKey(qs);
+        applySync();
       } else {
-        timerRef.current = setTimeout(() => {
-          setDebouncedKey(qs);
-        }, 250);
+        timerRef.current = setTimeout(applySync, 250);
       }
     },
     [router]
