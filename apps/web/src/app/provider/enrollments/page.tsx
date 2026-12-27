@@ -63,6 +63,8 @@ function ProviderEnrollmentsContent() {
   }, []);
 
   // Local payments state
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [invoiceMeta, setInvoiceMeta] = useState<PaginationMeta | null>(null);
   const [invoices, setInvoices] = useState<InvoiceListItem[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(true);
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
@@ -99,11 +101,22 @@ function ProviderEnrollmentsContent() {
     setLoadingInvoices(true);
     setInvoiceError(null);
     try {
-      const { items } = await apiClient.getPaginated<InvoiceListItem[]>(
-        "/invoices",
-        { query: { status: "AWAITING_VERIFICATION", page: 1, limit: 50 } }
-      );
+      const { items, meta: pageMeta } =
+        await apiClient.getPaginated<InvoiceListItem[]>("/invoices", {
+          query: {
+            status: "AWAITING_VERIFICATION",
+            page: invoicePage,
+            limit: PAGE_LIMIT,
+          },
+        });
+      if (items.length === 0 && invoicePage > 1 && (pageMeta?.total ?? 0) > 0) {
+        setInvoicePage((p) => Math.max(1, p - 1));
+        return;
+      }
       setInvoices(items);
+      setInvoiceMeta(
+        pageMeta ?? { page: invoicePage, limit: PAGE_LIMIT, total: items.length }
+      );
     } catch (err) {
       setInvoiceError(
         err instanceof ApiClientError
@@ -113,7 +126,7 @@ function ProviderEnrollmentsContent() {
     } finally {
       setLoadingInvoices(false);
     }
-  }, []);
+  }, [invoicePage]);
 
   const loadEnrollments = useCallback(async () => {
     setLoadingEnrollments(true);
@@ -289,7 +302,7 @@ function ProviderEnrollmentsContent() {
         >
           <span>Konfirmasi Pembayaran Lokal</span>
           <Badge tone={activeTab === "payments" ? "terracotta" : "amber"}>
-            {invoices.length}
+            {invoiceMeta?.total ?? invoices.length}
           </Badge>
         </button>
 
@@ -430,6 +443,43 @@ function ProviderEnrollmentsContent() {
               })}
             </ul>
           )}
+
+          {!loadingInvoices &&
+          !invoiceError &&
+          invoiceMeta &&
+          invoiceMeta.total > invoiceMeta.limit ? (
+            <nav
+              aria-label="Navigasi halaman pembayaran lokal"
+              className="flex flex-wrap items-center justify-between gap-3 border-t border-sand-line pt-4"
+            >
+              <p className="text-xs text-sumi-stone">
+                Halaman {invoiceMeta.page} dari{" "}
+                {Math.max(1, Math.ceil(invoiceMeta.total / invoiceMeta.limit))}{" "}
+                ({invoiceMeta.total} tagihan)
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={invoicePage <= 1}
+                  onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
+                >
+                  Sebelumnya
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    invoicePage >=
+                    Math.ceil(invoiceMeta.total / invoiceMeta.limit)
+                  }
+                  onClick={() => setInvoicePage((p) => p + 1)}
+                >
+                  Berikutnya
+                </Button>
+              </div>
+            </nav>
+          ) : null}
         </div>
       ) : (
         <div role="tabpanel" className="space-y-4">

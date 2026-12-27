@@ -267,6 +267,102 @@ describe("FinancePayoutSection", () => {
         bankAccountHolder: "Sari Wijaya",
       });
     });
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Nominal Penarikan/i)).toHaveValue(null);
+    });
+  });
+
+  it("keeps entered payout amount when onRequestPayout rejects", async () => {
+    const onRequestPayout = vi
+      .fn()
+      .mockRejectedValue(new Error("Saldo belum sinkron"));
+
+    render(
+      <FinancePayoutSection
+        summary={{
+          ...baseFinanceSummary,
+          verificationStatus: "VERIFIED",
+          canRequestPayout: true,
+        }}
+        onRequestPayout={onRequestPayout}
+      />
+    );
+
+    const amountInput = screen.getByLabelText(/Nominal Penarikan/i);
+    fireEvent.change(amountInput, { target: { value: "250000" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Ajukan Penarikan Dana/i })
+    );
+
+    await waitFor(() => {
+      expect(onRequestPayout).toHaveBeenCalledTimes(1);
+    });
+    expect(amountInput).toHaveValue(250000);
+  });
+
+  it("renders PLATFORM_FEE and REFUND_REVERSAL_FEE neutrally without green + balance styling", () => {
+    render(
+      <FinancePayoutSection
+        summary={{
+          ...baseFinanceSummary,
+          ledgerEntries: [
+            {
+              id: "led-credit",
+              providerId: "prov-1",
+              invoiceId: "inv-1",
+              payoutRequestId: null,
+              type: "NET_PROVIDER_CREDIT",
+              amount: 475000,
+              description: "Pendapatan bersih tagihan TRK-001",
+              createdAt: "2026-12-26T05:00:00.000Z",
+              invoice: { id: "inv-1", invoiceNumber: "TRK-001" },
+              payoutRequest: null,
+            },
+            {
+              id: "led-fee",
+              providerId: "prov-1",
+              invoiceId: "inv-1",
+              payoutRequestId: null,
+              type: "PLATFORM_FEE",
+              amount: 25000,
+              description: "Komisi platform 5%",
+              createdAt: "2026-12-26T05:00:00.000Z",
+              invoice: { id: "inv-1", invoiceNumber: "TRK-001" },
+              payoutRequest: null,
+            },
+            {
+              id: "led-fee-rev",
+              providerId: "prov-1",
+              invoiceId: "inv-2",
+              payoutRequestId: null,
+              type: "REFUND_REVERSAL_FEE",
+              amount: -15000,
+              description: "Pengembalian komisi refund",
+              createdAt: "2026-12-26T06:00:00.000Z",
+              invoice: { id: "inv-2", invoiceNumber: "TRK-002" },
+              payoutRequest: null,
+            },
+          ],
+        }}
+        onRequestPayout={vi.fn()}
+      />
+    );
+
+    const creditCell = screen.getByRole("cell", { name: "+Rp 475.000" });
+    expect(creditCell).toHaveClass("text-matcha-ink");
+
+    const feeCell = screen.getByRole("cell", { name: "Rp 25.000" });
+    expect(feeCell).toHaveClass("text-sumi-muted");
+    expect(feeCell).not.toHaveClass("text-matcha-ink");
+    expect(screen.queryByRole("cell", { name: "+Rp 25.000" })).not.toBeInTheDocument();
+
+    const revFeeCell = screen.getByRole("cell", { name: "-Rp 15.000" });
+    expect(revFeeCell).toHaveClass("text-sumi-muted");
+    expect(revFeeCell).not.toHaveClass("text-danger");
+
+    expect(
+      screen.getAllByText(/Non-saldo \(komisi platform\)/i)
+    ).toHaveLength(2);
   });
 });
 

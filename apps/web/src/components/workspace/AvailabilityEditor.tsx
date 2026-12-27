@@ -224,7 +224,7 @@ export function AvailabilityEditor({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
+    <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">

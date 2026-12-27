@@ -58,6 +58,7 @@ function ProviderFinanceContent() {
           ? err.message
           : "Gagal mengajukan penarikan dana."
       );
+      throw err;
     } finally {
       setSubmitting(false);
     }

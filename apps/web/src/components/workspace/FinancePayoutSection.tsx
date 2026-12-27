@@ -89,13 +89,17 @@ export function FinancePayoutSection({
       return;
     }
 
-    await onRequestPayout({
-      amount: parsedAmount,
-      bankName: bankName.trim(),
-      bankAccountNumber: bankAccountNumber.trim(),
-      bankAccountHolder: bankAccountHolder.trim(),
-    });
-    setAmount("");
+    try {
+      await onRequestPayout({
+        amount: parsedAmount,
+        bankName: bankName.trim(),
+        bankAccountNumber: bankAccountNumber.trim(),
+        bankAccountHolder: bankAccountHolder.trim(),
+      });
+      setAmount("");
+    } catch {
+      // Keep the entered amount so the user can retry without retyping.
+    }
   };
 
   return (
@@ -361,14 +365,30 @@ export function FinancePayoutSection({
               </thead>
               <tbody className="divide-y divide-sand-line">
                 {summary.ledgerEntries.map((entry) => {
+                  const isFeeEntry =
+                    entry.type === "PLATFORM_FEE" ||
+                    entry.type === "REFUND_REVERSAL_FEE";
                   const isNegative = entry.amount < 0;
+                  const amountClass = isFeeEntry
+                    ? "text-sumi-muted"
+                    : isNegative
+                      ? "text-danger"
+                      : "text-matcha-ink";
+                  const amountText = isFeeEntry
+                    ? formatIdr(entry.amount)
+                    : `${isNegative ? "" : "+"}${formatIdr(entry.amount)}`;
                   return (
                     <tr key={entry.id}>
                       <td className="whitespace-nowrap py-3 pr-4 text-xs text-sumi-stone">
                         {formatDateTimeWib(entry.createdAt)}
                       </td>
                       <td className="whitespace-nowrap py-3 pr-4 text-xs font-semibold text-sumi">
-                        {getLedgerEntryTypeLabel(entry.type)}
+                        <p>{getLedgerEntryTypeLabel(entry.type)}</p>
+                        {isFeeEntry ? (
+                          <p className="mt-0.5 text-[11px] font-medium text-sumi-stone">
+                            Non-saldo (komisi platform)
+                          </p>
+                        ) : null}
                       </td>
                       <td className="py-3 pr-4 text-xs text-sumi-muted">
                         <p>{entry.description}</p>
@@ -379,12 +399,9 @@ export function FinancePayoutSection({
                         ) : null}
                       </td>
                       <td
-                        className={`whitespace-nowrap py-3 text-right font-semibold tabular-nums ${
-                          isNegative ? "text-danger" : "text-matcha-ink"
-                        }`}
+                        className={`whitespace-nowrap py-3 text-right font-semibold tabular-nums ${amountClass}`}
                       >
-                        {isNegative ? "" : "+"}
-                        {formatIdr(entry.amount)}
+                        {amountText}
                       </td>
                     </tr>
                   );
