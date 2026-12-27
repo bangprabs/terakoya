@@ -105,6 +105,8 @@ function normalizeNotificationLink(link: string): string {
       return "/provider/profile#verifikasi";
     case "/tutor/sessions":
       return "/tutor";
+    case "/admin/verifications":
+      return "/admin?tab=verifications";
     default:
       return link;
   }

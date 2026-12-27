@@ -116,10 +116,17 @@ export default function InvoiceDetailPage() {
 
   const backHref =
     user?.role === "PROVIDER_OWNER"
-      ? "/provider/invoices"
+      ? "/provider/enrollments?tab=payments"
       : user?.role === "PLATFORM_ADMIN"
         ? "/admin"
         : "/parent/invoices";
+
+  const backLabel =
+    user?.role === "PROVIDER_OWNER"
+      ? "Kembali ke Verifikasi Pembayaran"
+      : user?.role === "PLATFORM_ADMIN"
+        ? "Kembali ke Dashboard Admin"
+        : "Kembali ke Daftar Tagihan";
 
   return (
     <AppShell mode={shellMode}>
@@ -130,7 +137,7 @@ export default function InvoiceDetailPage() {
             className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-sumi-muted hover:text-sumi print:hidden"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Kembali ke Daftar Tagihan</span>
+            <span>{backLabel}</span>
           </Link>
 
           <InvoiceDetailContent invoiceId={invoiceId} />

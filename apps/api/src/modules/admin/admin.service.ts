@@ -205,7 +205,7 @@ export async function decideVerification(
       body: isApprove
         ? `Selamat! Penyedia les ${provider.name} telah diverifikasi dan kini menampilkan lencana Terverifikasi.`
         : `Pengajuan verifikasi ${provider.name} ditolak: ${trimmedReason}`,
-      link: "/provider/verification",
+      link: "/provider/profile#verifikasi",
     });
 
     return updated;

@@ -1385,7 +1385,7 @@ async function seed() {
       type: "PAYMENT_CONFIRMED",
       title: "Tagihan Telah Lunas",
       body: "Tagihan TRK-INV-SEED-0002 sebesar Rp 360.000 telah lunas (VA_BCA).",
-      link: "/provider/invoices",
+      link: "/provider/enrollments?tab=payments",
       isRead: true,
       readAt: new Date(now.getTime() - 10 * DAY_MS),
     },
@@ -1395,7 +1395,7 @@ async function seed() {
       type: "GENERAL",
       title: "Jadwal Mengajar Pekan Ini",
       body: "Kelas English Speaking Club SD–SMP dijadwalkan Selasa & Kamis pukul 16:00 WIB.",
-      link: "/tutor/sessions",
+      link: "/tutor",
       isRead: false,
     },
     {
@@ -1404,7 +1404,7 @@ async function seed() {
       type: "GENERAL",
       title: "Bukti Transfer Menunggu Verifikasi",
       body: "Bukti transfer manual untuk tagihan TRK-INV-SEED-0005 telah diunggah orang tua.",
-      link: "/provider/invoices",
+      link: "/provider/enrollments?tab=payments",
       isRead: false,
     },
     {
@@ -1413,7 +1413,7 @@ async function seed() {
       type: "GENERAL",
       title: "Pengajuan Verifikasi Baru",
       body: "Bimbel Cendekia Kampung menunggu peninjauan dokumen ijazah.",
-      link: "/admin/verifications",
+      link: "/admin?tab=verifications",
       isRead: false,
     },
   ];
@@ -1421,7 +1421,7 @@ async function seed() {
   for (const n of notifDefs) {
     await prisma.notification.upsert({
       where: { id: n.id },
-      update: {},
+      update: { link: n.link },
       create: n,
     });
   }

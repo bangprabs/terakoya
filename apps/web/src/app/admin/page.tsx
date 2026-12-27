@@ -62,7 +62,7 @@ const PAGE_LIMIT = 20;
 const TABS: Array<{ key: AdminTab; label: string }> = [
   { key: "verifications", label: "Verifikasi Penyedia" },
   { key: "payouts", label: "Pencairan Dana" },
-  { key: "refunds", label: "Refund Online" },
+  { key: "refunds", label: "Refund Tagihan" },
   { key: "settings", label: "Mapel & Pengaturan" },
   { key: "reviews", label: "Moderasi Ulasan" },
 ];
@@ -658,7 +658,7 @@ function AdminWorkspaceContent() {
         </h1>
         <p className="text-sm text-sumi-muted">
           Tinjau kredensial penyedia les, proses pencairan dana, kelola refund
-          online, atur master mata pelajaran, dan moderasi ulasan orang tua.
+          tagihan, atur master mata pelajaran, dan moderasi ulasan orang tua.
         </p>
       </div>
 
@@ -1075,6 +1075,13 @@ function AdminWorkspaceContent() {
               {refundFeedback}
             </p>
           ) : null}
+
+          <p className="rounded-lg border border-sand-line bg-sand/35 px-4 py-2.5 text-xs text-sumi-muted">
+            Untuk pembayaran online, refund membalikkan transaksi di gateway
+            pembayaran dan buku besar platform. Untuk transfer manual atau tunai,
+            refund hanya tercatat sebagai pembukuan dan pengembalian dana
+            dilakukan di luar sistem.
+          </p>
 
           {loadingInvoices ? (
             <LoadingState label="Memuat daftar tagihan..." />
@@ -1648,6 +1655,12 @@ function AdminWorkspaceContent() {
                   {refundEligible
                     ? "Memenuhi syarat refund penuh (0 sesi terpakai)."
                     : "Tidak memenuhi syarat refund karena sesi sudah mulai berjalan."}
+                </p>
+                <p className="text-xs text-sumi-muted">
+                  {refundDetail.paymentMethod === "MANUAL_TRANSFER" ||
+                  refundDetail.paymentMethod === "CASH_ON_SITE"
+                    ? "Metode offline: refund ini hanya mencatat pembukuan di sistem. Pengembalian dana ke orang tua dilakukan di luar sistem."
+                    : "Metode online: refund membalikkan transaksi melalui gateway pembayaran dan buku besar platform."}
                 </p>
               </div>
             ) : null}

@@ -991,7 +991,7 @@ export async function rescheduleSession(
             type: "SESSION_RESCHEDULED",
             title: "Jadwal Sesi Privat Digeser Orang Tua",
             body: `Sesi "${session.program.title}" untuk ${session.enrollment!.child.fullName} dipindahkan dari ${oldWhen} ke ${newWhen}.${reasonSuffix}`,
-            link: "/tutor/sessions",
+            link: "/tutor",
           });
         }
       } else if (session.enrollment) {

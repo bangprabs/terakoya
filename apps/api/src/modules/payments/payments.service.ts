@@ -398,7 +398,7 @@ async function settleInvoiceTx(
     type: "PAYMENT_CONFIRMED",
     title: "Tagihan Telah Lunas",
     body: `Tagihan ${invoice.invoiceNumber} untuk "${invoice.enrollment.program.title}" telah lunas (${invoice.paymentMethod ?? "PAID"}).`,
-    link: `/provider/invoices`,
+    link: "/provider/enrollments?tab=payments",
   });
 
   return tx.invoice.findUniqueOrThrow({
@@ -726,7 +726,7 @@ export async function payInvoice(
           type: "GENERAL",
           title: "Bukti Transfer Menunggu Verifikasi",
           body: `Bukti transfer manual untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}) telah diunggah.`,
-          link: `/provider/invoices`,
+          link: "/provider/enrollments?tab=payments",
         });
 
         return tx.invoice.findUniqueOrThrow({
@@ -807,7 +807,7 @@ export async function payInvoice(
       type: "GENERAL",
       title: "Konfirmasi Pembayaran Tunai",
       body: `Orang tua memilih pembayaran tunai di tempat untuk tagihan ${existing.invoiceNumber} (${existing.enrollment.program.title}).`,
-      link: `/provider/invoices`,
+      link: "/provider/enrollments?tab=payments",
     });
 
     return tx.invoice.findUniqueOrThrow({
