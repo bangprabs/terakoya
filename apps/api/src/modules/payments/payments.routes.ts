@@ -219,9 +219,14 @@ invoicesRouter.post(
 export const paymentWebhooksRouter = Router();
 
 paymentWebhooksRouter.post("/:provider", async (req, res) => {
-  const rawBody =
-    (req as RawBodyRequest).rawBody ??
-    Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
+  const rawBody = (req as RawBodyRequest).rawBody;
+  if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+    throw new AppError(
+      "INVALID_WEBHOOK_BODY",
+      "Body webhook harus berupa JSON mentah yang valid.",
+      400
+    );
+  }
   const signature = req.header("X-Terakoya-Signature") ?? "";
   const result = await processPaymentWebhook(
     String(req.params.provider),

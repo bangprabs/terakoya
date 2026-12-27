@@ -1180,4 +1180,207 @@ describe("Hybrid payment engine, sandbox webhooks, ledger, payouts, and refunds"
       )
     ).toBe(false);
   });
+
+  it("rejects missing rawBody, invalid/missing/non-integer webhook amounts, and mismatched gatewayProvider without settling", async () => {
+    const startAt = jakartaDateTimeToUtc(nextWeekdayDateKey(6, 18), 10 * 60);
+    const booking = await bookPrivate(
+      parentB.token,
+      childB1,
+      privProgB.programId,
+      privProgB.packageOptionId,
+      startAt
+    );
+
+    const payRes = await request(app)
+      .post(`/api/v1/invoices/${booking.invoiceId}/pay`)
+      .set("Authorization", `Bearer ${parentB.token}`)
+      .send({ paymentMethod: "VA_BNI" });
+    expect(payRes.status).toBe(200);
+    const extRef = payRes.body.data.externalReference as string;
+
+    // Non-JSON / missing rawBody (form-urlencoded or text/plain) -> 400 INVALID_WEBHOOK_BODY
+    const formRawBody = JSON.stringify({
+      eventId: `evt-form-${runId}`,
+      eventType: "PAID",
+      externalReference: extRef,
+      amount: booking.amount,
+    });
+    const formSig = sandboxPaymentAdapter.signWebhookPayload!(formRawBody);
+    const missingRawRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/x-www-form-urlencoded")
+      .set("X-Terakoya-Signature", formSig)
+      .send({ eventId: `evt-form-${runId}`, eventType: "PAID" });
+    expect(missingRawRes.status).toBe(400);
+    expect(missingRawRes.body.error.code).toBe("INVALID_WEBHOOK_BODY");
+
+    // Empty body -> 400 INVALID_WEBHOOK_BODY
+    const emptyBodyRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/json")
+      .set("X-Terakoya-Signature", formSig)
+      .send("");
+    expect(emptyBodyRes.status).toBe(400);
+    expect(emptyBodyRes.body.error.code).toBe("INVALID_WEBHOOK_BODY");
+
+    // Missing amount -> 400 AMOUNT_MISMATCH
+    const noAmtBody = JSON.stringify({
+      eventId: `evt-noamt-${runId}-${Date.now()}`,
+      eventType: "PAID",
+      externalReference: extRef,
+    });
+    const noAmtRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/json")
+      .set(
+        "X-Terakoya-Signature",
+        sandboxPaymentAdapter.signWebhookPayload!(noAmtBody)
+      )
+      .send(noAmtBody);
+    expect(noAmtRes.status).toBe(400);
+    expect(noAmtRes.body.error.code).toBe("AMOUNT_MISMATCH");
+
+    // Non-integer amount -> 400 AMOUNT_MISMATCH
+    const floatAmtBody = JSON.stringify({
+      eventId: `evt-float-${runId}-${Date.now()}`,
+      eventType: "PAID",
+      externalReference: extRef,
+      amount: booking.amount + 0.5,
+    });
+    const floatAmtRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/json")
+      .set(
+        "X-Terakoya-Signature",
+        sandboxPaymentAdapter.signWebhookPayload!(floatAmtBody)
+      )
+      .send(floatAmtBody);
+    expect(floatAmtRes.status).toBe(400);
+    expect(floatAmtRes.body.error.code).toBe("AMOUNT_MISMATCH");
+
+    // Mismatched integer amount -> 400 AMOUNT_MISMATCH
+    const wrongAmtBody = JSON.stringify({
+      eventId: `evt-wrongamt-${runId}-${Date.now()}`,
+      eventType: "PAID",
+      externalReference: extRef,
+      amount: booking.amount - 1000,
+    });
+    const wrongAmtRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/json")
+      .set(
+        "X-Terakoya-Signature",
+        sandboxPaymentAdapter.signWebhookPayload!(wrongAmtBody)
+      )
+      .send(wrongAmtBody);
+    expect(wrongAmtRes.status).toBe(400);
+    expect(wrongAmtRes.body.error.code).toBe("AMOUNT_MISMATCH");
+
+    // Mismatched gatewayProvider -> 400 GATEWAY_MISMATCH
+    await prisma.invoice.update({
+      where: { id: booking.invoiceId },
+      data: { gatewayProvider: "midtrans" },
+    });
+    const gwBody = JSON.stringify({
+      eventId: `evt-gw-${runId}-${Date.now()}`,
+      eventType: "PAID",
+      externalReference: extRef,
+      amount: booking.amount,
+    });
+    const gwRes = await request(app)
+      .post("/api/v1/webhooks/payments/sandbox")
+      .set("Content-Type", "application/json")
+      .set(
+        "X-Terakoya-Signature",
+        sandboxPaymentAdapter.signWebhookPayload!(gwBody)
+      )
+      .send(gwBody);
+    expect(gwRes.status).toBe(400);
+    expect(gwRes.body.error.code).toBe("GATEWAY_MISMATCH");
+
+    // Restore and verify invoice remained UNPAID with zero receipts
+    const stillUnpaid = await prisma.invoice.findUnique({
+      where: { id: booking.invoiceId },
+    });
+    expect(stillUnpaid?.status).toBe("UNPAID");
+    expect(
+      await prisma.receipt.count({ where: { invoiceId: booking.invoiceId } })
+    ).toBe(0);
+  });
+
+  it("blocks Admin COMPLETED payout decision (409 INSUFFICIENT_BALANCE_FOR_PAYOUT) after an intervening refund reduces balance", async () => {
+    // Verify provider B so it can request payouts
+    const verifyB = await request(app)
+      .post(`/api/v1/admin/verifications/${providerB.providerId}/decision`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ decision: "APPROVE" });
+    expect(verifyB.status).toBe(200);
+
+    // Book & pay two online invoices for provider B (2 x 200000, net 2 x 190000 = 380000)
+    const start1 = jakartaDateTimeToUtc(nextWeekdayDateKey(1, 22), 13 * 60);
+    const start2 = jakartaDateTimeToUtc(nextWeekdayDateKey(2, 24), 13 * 60);
+    const b1 = await bookPrivate(
+      parentB.token,
+      childB1,
+      privProgB.programId,
+      privProgB.packageOptionId,
+      start1
+    );
+    const b2 = await bookPrivate(
+      parentB.token,
+      childB1,
+      privProgB.programId,
+      privProgB.packageOptionId,
+      start2
+    );
+
+    for (const b of [b1, b2]) {
+      const p = await request(app)
+        .post(`/api/v1/invoices/${b.invoiceId}/pay`)
+        .set("Authorization", `Bearer ${parentB.token}`)
+        .send({ paymentMethod: "VA_BRI" });
+      expect(p.status).toBe(200);
+      const s = await request(app)
+        .post(`/api/v1/invoices/${b.invoiceId}/sandbox-simulate`)
+        .set("Authorization", `Bearer ${parentB.token}`)
+        .send({ outcome: "PAID" });
+      expect(s.status).toBe(200);
+    }
+
+    // Provider B requests payout of 300000 (<= 380000)
+    const payoutRes = await request(app)
+      .post("/api/v1/provider/finance/payouts")
+      .set("Authorization", `Bearer ${providerB.token}`)
+      .send({ amount: 300000 });
+    expect(payoutRes.status).toBe(201);
+    const payoutId = payoutRes.body.data.id as string;
+
+    // Intervening refund of b1 (-190000) reduces net spendable balance to 190000 (< 300000)
+    const refundB1 = await request(app)
+      .post(`/api/v1/admin/invoices/${b1.invoiceId}/refund`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ reason: "Refund sebelum payout diproses" });
+    expect(refundB1.status).toBe(200);
+
+    // Admin cannot approve the 300000 payout now -> 409 INSUFFICIENT_BALANCE_FOR_PAYOUT
+    const approveOverdrawn = await request(app)
+      .post(`/api/v1/admin/payouts/${payoutId}/decision`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ decision: "COMPLETED", transferReference: "TRF-SHOULD-FAIL" });
+    expect(approveOverdrawn.status).toBe(409);
+    expect(approveOverdrawn.body.error.code).toBe(
+      "INSUFFICIENT_BALANCE_FOR_PAYOUT"
+    );
+
+    // Payout remains PENDING and no PAYOUT_DEBIT ledger entry was created
+    const stillPending = await prisma.payoutRequest.findUnique({
+      where: { id: payoutId },
+    });
+    expect(stillPending?.status).toBe("PENDING");
+    expect(
+      await prisma.ledgerEntry.count({
+        where: { payoutRequestId: payoutId, type: "PAYOUT_DEBIT" },
+      })
+    ).toBe(0);
+  });
 });

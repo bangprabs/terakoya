@@ -50,10 +50,24 @@ function parsePaymentInstructions(
   }
 }
 
-function isUniqueConstraintError(err: unknown): boolean {
-  return (
-    err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002"
-  );
+function isExternalEventIdUniqueError(err: unknown): boolean {
+  if (
+    !(err instanceof Prisma.PrismaClientKnownRequestError) ||
+    err.code !== "P2002"
+  ) {
+    return false;
+  }
+  const target = err.meta?.target;
+  if (Array.isArray(target)) {
+    return target.some(
+      (field) =>
+        typeof field === "string" && field.includes("externalEventId")
+    );
+  }
+  if (typeof target === "string") {
+    return target.includes("externalEventId");
+  }
+  return false;
 }
 
 async function generateUniqueReceiptNumber(
@@ -932,17 +946,6 @@ export async function processPaymentWebhook(
 
       if (payload.eventType === "PAID") {
         if (
-          payload.amount !== undefined &&
-          Math.round(payload.amount) !== invoice.amount
-        ) {
-          throw new AppError(
-            "AMOUNT_MISMATCH",
-            "Nominal pembayaran pada webhook tidak sesuai dengan tagihan.",
-            400
-          );
-        }
-
-        if (
           !isOnlineMethod(invoice.paymentMethod) ||
           (invoice.status !== "UNPAID" &&
             invoice.status !== "AWAITING_VERIFICATION")
@@ -965,6 +968,29 @@ export async function processPaymentWebhook(
             status: "IGNORED",
             invoiceId: invoice.id,
           };
+        }
+
+        if (
+          invoice.gatewayProvider &&
+          invoice.gatewayProvider !== adapter.providerName
+        ) {
+          throw new AppError(
+            "GATEWAY_MISMATCH",
+            "Payment gateway webhook tidak sesuai dengan tagihan.",
+            400
+          );
+        }
+
+        if (
+          typeof payload.amount !== "number" ||
+          !Number.isInteger(payload.amount) ||
+          payload.amount !== invoice.amount
+        ) {
+          throw new AppError(
+            "AMOUNT_MISMATCH",
+            "Nominal pembayaran pada webhook wajib berupa bilangan bulat yang sesuai dengan tagihan.",
+            400
+          );
         }
 
         await settleInvoiceTx(tx, {
@@ -998,6 +1024,8 @@ export async function processPaymentWebhook(
         let status = "IGNORED";
         if (
           isOnlineMethod(invoice.paymentMethod) &&
+          (!invoice.gatewayProvider ||
+            invoice.gatewayProvider === adapter.providerName) &&
           invoice.status === "UNPAID"
         ) {
           const guard = await tx.invoice.updateMany({
@@ -1064,14 +1092,20 @@ export async function processPaymentWebhook(
       };
     });
   } catch (err) {
-    if (isUniqueConstraintError(err)) {
-      return {
-        received: true,
-        duplicate: true,
-        eventId: payload.eventId,
-        status: "PROCESSED",
-        invoiceId: null,
-      };
+    if (isExternalEventIdUniqueError(err)) {
+      const existingEvent = await prisma.paymentWebhookEvent.findUnique({
+        where: { externalEventId: payload.eventId },
+        select: { id: true, status: true, invoiceId: true },
+      });
+      if (existingEvent) {
+        return {
+          received: true,
+          duplicate: true,
+          eventId: payload.eventId,
+          status: existingEvent.status,
+          invoiceId: existingEvent.invoiceId,
+        };
+      }
     }
     throw err;
   }
@@ -1514,6 +1548,22 @@ export async function decideAdminPayout(
         "Hanya permintaan penarikan berstatus menunggu yang dapat diproses.",
         409
       );
+    }
+
+    if (input.decision === "COMPLETED") {
+      const balances = await ledgerService.computeProviderBalances(
+        tx,
+        payout.providerId
+      );
+      const spendableBeforeThisPayout =
+        balances.availableBalance + payout.amount;
+      if (spendableBeforeThisPayout < payout.amount) {
+        throw new AppError(
+          "INSUFFICIENT_BALANCE_FOR_PAYOUT",
+          "Saldo bersih penyedia les tidak lagi mencukupi untuk menyetujui penarikan ini.",
+          409
+        );
+      }
     }
 
     const now = new Date();
