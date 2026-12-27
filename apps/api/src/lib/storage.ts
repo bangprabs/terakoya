@@ -25,6 +25,42 @@ const MIME_TO_EXT: Record<AllowedUploadMime, string> = {
 export interface UploadMeta {
   mimetype: string;
   size: number;
+  buffer?: Buffer;
+}
+
+function matchesMagicBytes(mime: AllowedUploadMime, buffer: Buffer): boolean {
+  switch (mime) {
+    case "image/jpeg":
+      return (
+        buffer.length >= 3 &&
+        buffer[0] === 0xff &&
+        buffer[1] === 0xd8 &&
+        buffer[2] === 0xff
+      );
+    case "image/png":
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case "image/webp":
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buffer.subarray(8, 12).toString("ascii") === "WEBP"
+      );
+    case "application/pdf":
+      return (
+        buffer.length >= 5 &&
+        buffer.subarray(0, 5).toString("ascii") === "%PDF-"
+      );
+  }
 }
 
 export interface UploadFileInput extends UploadMeta {
@@ -79,6 +115,17 @@ export class LocalDiskStorage implements StorageService {
         400
       );
     }
+    if (file.buffer !== undefined) {
+      if (
+        !matchesMagicBytes(file.mimetype as AllowedUploadMime, file.buffer)
+      ) {
+        throw new AppError(
+          "INVALID_FILE",
+          "Isi file tidak sesuai dengan tipe file yang dikirim.",
+          400
+        );
+      }
+    }
   }
 
   resolveSafePath(relativeKey: string): string {
@@ -99,11 +146,16 @@ export class LocalDiskStorage implements StorageService {
     file: UploadFileInput,
     folder = "general"
   ): Promise<StoredFileResult> {
-    this.validateUpload({ mimetype: file.mimetype, size: file.size });
+    this.validateUpload({
+      mimetype: file.mimetype,
+      size: file.size,
+      buffer: file.buffer,
+    });
     if (file.buffer.length !== file.size) {
       this.validateUpload({
         mimetype: file.mimetype,
         size: file.buffer.length,
+        buffer: file.buffer,
       });
     }
 

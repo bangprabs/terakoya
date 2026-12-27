@@ -21,12 +21,9 @@ const PHOTO_ALLOWED_MIMES = [
   "image/webp",
 ] as const;
 
-const VERIFICATION_RANK: Record<string, number> = {
-  VERIFIED: 0,
-  PENDING_VERIFICATION: 1,
-  UNVERIFIED: 2,
-  REJECTED: 3,
-};
+function verificationPriority(status: string): number {
+  return status === "VERIFIED" ? 0 : 1;
+}
 
 function parsePhotosJson(raw: string): string[] {
   try {
@@ -257,7 +254,11 @@ export async function addProviderPhoto(ownerId: string, file: UploadFileInput) {
       400
     );
   }
-  storageService.validateUpload({ mimetype: file.mimetype, size: file.size });
+  storageService.validateUpload({
+    mimetype: file.mimetype,
+    size: file.size,
+    buffer: file.buffer,
+  });
 
   const provider = await prisma.provider.findUnique({
     where: { ownerId },
@@ -290,7 +291,11 @@ export async function uploadVerificationDocument(
   file: UploadFileInput,
   docType: VerificationDocType
 ) {
-  storageService.validateUpload({ mimetype: file.mimetype, size: file.size });
+  storageService.validateUpload({
+    mimetype: file.mimetype,
+    size: file.size,
+    buffer: file.buffer,
+  });
 
   const provider = await prisma.provider.findUnique({
     where: { ownerId },
@@ -336,6 +341,8 @@ export async function uploadVerificationDocument(
         where: { id: provider.id },
         data: {
           verificationStatus: "PENDING_VERIFICATION",
+          verifiedAt: null,
+          verifiedById: null,
           rejectionReason: null,
         },
         select: { verificationStatus: true },
@@ -803,8 +810,8 @@ export async function discoverProviders(query: DiscoveryQuery) {
       total = allMatches.length;
 
       const sorted = [...allMatches].sort((a, b) => {
-        const rankA = VERIFICATION_RANK[a.verificationStatus] ?? 99;
-        const rankB = VERIFICATION_RANK[b.verificationStatus] ?? 99;
+        const rankA = verificationPriority(a.verificationStatus);
+        const rankB = verificationPriority(b.verificationStatus);
         if (rankA !== rankB) return rankA - rankB;
         if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
         return b.createdAt.getTime() - a.createdAt.getTime();

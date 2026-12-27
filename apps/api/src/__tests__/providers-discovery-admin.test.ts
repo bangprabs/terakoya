@@ -362,6 +362,39 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
     expect(hugeDocRes.status).toBe(400);
     expect(hugeDocRes.body.error.code).toBe("INVALID_FILE");
 
+    // Spoofed Content-Type payloads (HTML bytes labeled image/png or application/pdf) must be rejected
+    const spoofedPngDocRes = await request(app)
+      .post("/api/v1/provider/verification-documents")
+      .set("Authorization", `Bearer ${ownerA.token}`)
+      .field("documentType", "IJAZAH")
+      .attach("file", Buffer.from("<html><body>fake png</body></html>"), {
+        filename: "fake.png",
+        contentType: "image/png",
+      });
+    expect(spoofedPngDocRes.status).toBe(400);
+    expect(spoofedPngDocRes.body.error.code).toBe("INVALID_FILE");
+
+    const spoofedPdfDocRes = await request(app)
+      .post("/api/v1/provider/verification-documents")
+      .set("Authorization", `Bearer ${ownerA.token}`)
+      .field("documentType", "SERTIFIKAT")
+      .attach("file", Buffer.from("not actually a pdf file"), {
+        filename: "fake.pdf",
+        contentType: "application/pdf",
+      });
+    expect(spoofedPdfDocRes.status).toBe(400);
+    expect(spoofedPdfDocRes.body.error.code).toBe("INVALID_FILE");
+
+    const spoofedPhotoRes = await request(app)
+      .post("/api/v1/provider/photos")
+      .set("Authorization", `Bearer ${ownerA.token}`)
+      .attach("file", Buffer.from("<script>alert(1)</script>"), {
+        filename: "fake-photo.png",
+        contentType: "image/png",
+      });
+    expect(spoofedPhotoRes.status).toBe(400);
+    expect(spoofedPhotoRes.body.error.code).toBe("INVALID_FILE");
+
     const filesAfterUnsafe = await fs
       .readdir(verificationDir)
       .catch(() => [] as string[]);
@@ -525,6 +558,40 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
       "PENDING_VERIFICATION"
     );
     expect(profileBRes.body.data.rejectionReason).toBeNull();
+
+    // Re-uploading a verification doc on a VERIFIED provider clears verifiedAt and verifiedById
+    const reuploadA = await request(app)
+      .post("/api/v1/provider/verification-documents")
+      .set("Authorization", `Bearer ${ownerA.token}`)
+      .field("documentType", "SERTIFIKAT")
+      .attach("file", TINY_PDF, {
+        filename: "sertifikat-baru.pdf",
+        contentType: "application/pdf",
+      });
+    expect(reuploadA.status).toBe(201);
+    expect(reuploadA.body.data.verificationStatus).toBe("PENDING_VERIFICATION");
+    const storedDocA2 = await prisma.verificationDocument.findUniqueOrThrow({
+      where: { id: reuploadA.body.data.document.id },
+    });
+    uploadedFilesToClean.push(
+      path.resolve(env.UPLOAD_DIR, storedDocA2.fileKey)
+    );
+
+    const providerAAfterReupload = await prisma.provider.findUniqueOrThrow({
+      where: { id: ownerA.providerId },
+      select: {
+        verificationStatus: true,
+        verifiedAt: true,
+        verifiedById: true,
+        rejectionReason: true,
+      },
+    });
+    expect(providerAAfterReupload).toEqual({
+      verificationStatus: "PENDING_VERIFICATION",
+      verifiedAt: null,
+      verifiedById: null,
+      rejectionReason: null,
+    });
   });
 
   it("manages provider tutors, allows TUTOR login, and enforces strict IDOR and role boundaries", async () => {
@@ -727,7 +794,10 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
       invoiceExpiryHours: 36,
     });
 
-    // Two providers in the same city: Verified (lower rating 4.0) vs Unverified (higher rating 5.0)
+    // Three providers in the same city:
+    // - Verified (rating 4.0)
+    // - Unverified (rating 5.0)
+    // - Pending verification (rating 3.0)
     const verifiedOwner = await registerProviderOwner({
       prefix: "disc-verified",
       fullName: "Bu Maya",
@@ -742,9 +812,17 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
       city: "Semarang",
       district: "Banyumanik",
     });
+    const pendingOwner = await registerProviderOwner({
+      prefix: "disc-pending",
+      fullName: "Bu Rina",
+      providerName: `Terakoya Rina Pending ${runId}`,
+      city: "Semarang",
+      district: "Candisari",
+    });
 
     const verifiedSlug = `maya-verified-${runId}`;
     const unverifiedSlug = `joko-unverified-${runId}`;
+    const pendingSlug = `rina-pending-${runId}`;
 
     await request(app)
       .patch("/api/v1/provider/profile")
@@ -769,6 +847,16 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
         isPublished: true,
       });
 
+    await request(app)
+      .patch("/api/v1/provider/profile")
+      .set("Authorization", `Bearer ${pendingOwner.token}`)
+      .send({
+        slug: pendingSlug,
+        city: "Semarang",
+        district: "Candisari",
+        isPublished: true,
+      });
+
     // Mark verifiedOwner as VERIFIED & set ratings + programs + reviews + private doc
     await prisma.provider.update({
       where: { id: verifiedOwner.providerId },
@@ -782,6 +870,14 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
     await prisma.provider.update({
       where: { id: unverifiedOwner.providerId },
       data: { avgRating: 5.0, reviewCount: 1 },
+    });
+    await prisma.provider.update({
+      where: { id: pendingOwner.providerId },
+      data: {
+        verificationStatus: "PENDING_VERIFICATION",
+        avgRating: 3.0,
+        reviewCount: 1,
+      },
     });
 
     await prisma.verificationDocument.create({
@@ -849,18 +945,20 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
       },
     });
 
-    // Default sort (recommended) ranks VERIFIED ahead of UNVERIFIED despite lower rating
+    // Default sort (recommended) uses binary verification ranking:
+    // VERIFIED ranks ahead of all non-VERIFIED; among non-VERIFIED, higher-rated UNVERIFIED ranks ahead of lower-rated PENDING_VERIFICATION
     const recRes = await request(app)
       .get("/api/v1/discovery/providers")
       .query({ city: "Semarang", q: runId });
     expect(recRes.status).toBe(200);
-    expect(recRes.body.meta.total).toBe(2);
+    expect(recRes.body.meta.total).toBe(3);
     expect(recRes.body.data.map((p: { slug: string }) => p.slug)).toEqual([
       verifiedSlug,
       unverifiedSlug,
+      pendingSlug,
     ]);
 
-    // Sort by rating puts unverified (5.0) ahead of verified (4.0)
+    // Sort by rating puts unverified (5.0) ahead of verified (4.0) ahead of pending (3.0)
     const ratingRes = await request(app)
       .get("/api/v1/discovery/providers")
       .query({ city: "Semarang", q: runId, sort: "rating" });
@@ -868,9 +966,10 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
     expect(ratingRes.body.data.map((p: { slug: string }) => p.slug)).toEqual([
       unverifiedSlug,
       verifiedSlug,
+      pendingSlug,
     ]);
 
-    // Sort by price_asc puts 250000 ahead of 400000
+    // Sort by price_asc puts 250000 ahead of 400000, with no-program provider (null) last
     const priceAscRes = await request(app)
       .get("/api/v1/discovery/providers")
       .query({ city: "Semarang", q: runId, sort: "price_asc" });
@@ -878,6 +977,7 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
     expect(priceAscRes.body.data.map((p: { slug: string }) => p.slug)).toEqual([
       verifiedSlug,
       unverifiedSlug,
+      pendingSlug,
     ]);
 
     // Filter by verifiedOnly=true
@@ -894,7 +994,7 @@ describe("provider profiles, uploads, verification, tutor team, admin config & d
       .get("/api/v1/discovery/providers")
       .query({ city: "Semarang", q: runId, verifiedOnly: "false" });
     expect(verFalseRes.status).toBe(200);
-    expect(verFalseRes.body.data).toHaveLength(2);
+    expect(verFalseRes.body.data).toHaveLength(3);
 
     // Filter by district
     const districtRes = await request(app)
