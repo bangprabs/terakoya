@@ -33,6 +33,7 @@ export type AppShellMode = "public" | "parent" | "tutor" | "provider" | "admin";
 interface NavItem {
   href: string;
   label: string;
+  mobileLabel?: string;
   group?: string;
   icon: "home" | "explore" | "dashboard" | "children" | "invoices" | "calendar" | "profile" | "verify" | "tutors" | "programs" | "bookings" | "finance" | "settings";
 }
@@ -70,10 +71,11 @@ function NavIcon({ icon, className = "h-4 w-4 shrink-0" }: { icon: NavItem["icon
 
 const ROLE_NAV_ITEMS: Record<Exclude<AppShellMode, "public">, NavItem[]> = {
   parent: [
-    { href: "/parent", label: "Ringkasan", icon: "dashboard" },
-    { href: "/parent/children", label: "Profil Anak", icon: "children" },
-    { href: "/parent/invoices", label: "Tagihan", icon: "invoices" },
-    { href: "/explore", label: "Cari Les", icon: "explore" },
+    { href: "/parent", label: "Ringkasan", mobileLabel: "Ringkasan", icon: "dashboard" },
+    { href: "/parent/children", label: "Profil Anak", mobileLabel: "Anak", icon: "children" },
+    { href: "/parent/bookings", label: "Pendaftaran", mobileLabel: "Daftar", icon: "bookings" },
+    { href: "/parent/invoices", label: "Tagihan", mobileLabel: "Tagihan", icon: "invoices" },
+    { href: "/explore", label: "Cari Les", mobileLabel: "Cari", icon: "explore" },
   ],
   tutor: [
     { href: "/tutor", label: "Jadwal", icon: "calendar" },
@@ -360,7 +362,7 @@ export function AppShell({
         Lewati ke konten utama
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-sand-line bg-washi">
+      <header className="sticky top-0 z-30 border-b border-sand-line bg-washi print:hidden">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             {hasSidebar ? (
@@ -626,7 +628,7 @@ export function AppShell({
         {hasSidebar ? (
           <aside
             aria-label="Navigasi dasbor"
-            className="hidden w-64 shrink-0 border-r border-sand-line bg-warm p-4 lg:block"
+            className="hidden w-64 shrink-0 border-r border-sand-line bg-warm p-4 lg:block print:hidden"
           >
             <div className="sticky top-20 space-y-6">
               {user ? (
@@ -669,7 +671,7 @@ export function AppShell({
 
         <main
           id="main-content"
-          className={`min-w-0 flex-1 ${hasBottomNav ? "pb-24 md:pb-12" : ""}`}
+          className={`min-w-0 flex-1 ${hasBottomNav ? "pb-24 md:pb-12 print:pb-0" : ""}`}
         >
           {children}
         </main>
@@ -678,7 +680,7 @@ export function AppShell({
       {hasBottomNav ? (
         <nav
           aria-label="Navigasi bawah"
-          className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-sand-line bg-warm md:hidden"
+          className="pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-sand-line bg-warm md:hidden print:hidden"
         >
           <div className="flex items-stretch justify-around px-1">
             {roleItems.map((item) => {
@@ -687,12 +689,12 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors ${
+                  className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-semibold transition-colors ${
                     active ? "text-terracotta-ink" : "text-sumi-muted"
                   }`}
                 >
                   <NavIcon icon={item.icon} className="h-5 w-5 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{item.mobileLabel ?? item.label}</span>
                 </Link>
               );
             })}
@@ -701,7 +703,7 @@ export function AppShell({
       ) : null}
 
       {mode === "public" ? (
-        <footer className="border-t border-sand-line bg-sand/60">
+        <footer className="border-t border-sand-line bg-sand/60 print:hidden">
           <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
             <div className="max-w-sm space-y-3">
               <TerakoyaLogo variant="full" />

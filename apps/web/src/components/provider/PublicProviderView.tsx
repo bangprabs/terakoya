@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { BookingModal } from "@/components/discovery/BookingModal";
 import {
   Badge,
   Button,
@@ -812,66 +813,27 @@ export function PublicProviderView({
         ) : null}
       </Modal>
 
-      {/* Booking Handoff Modal (ready for Task 9 BookingModal integration) */}
-      <Modal
-        open={selectedProgram !== null}
-        onClose={() => setSelectedProgram(null)}
-        title={
-          selectedProgram
-            ? `Pendaftaran: ${selectedProgram.title}`
-            : "Pendaftaran Program"
-        }
-        description={provider.name}
-        size="md"
-      >
-        {selectedProgram ? (
-          user?.role === "PARENT" ? (
-            <div className="space-y-4">
-              <div className="rounded-lg bg-sand/70 p-4 text-sm">
-                <p className="font-semibold text-sumi">
-                  {PROGRAM_TYPE_LABELS[selectedProgram.type]} (
-                  {EDUCATION_LEVEL_LABELS[selectedProgram.level]})
-                </p>
-                <p className="mt-1 text-sumi-muted">
-                  Pengajar: {selectedProgram.tutor.displayName}, durasi{" "}
-                  {selectedProgram.durationMinutes} menit per sesi.
-                </p>
-                {selectedProgram.trialEnabled ? (
-                  <p className="mt-1 text-matcha-ink">
-                    Tersedia sesi trial:{" "}
-                    {formatIdr(selectedProgram.trialPrice, { freeLabel: true })}
-                  </p>
-                ) : null}
-              </div>
-
-              <p className="text-sm leading-relaxed text-sumi-muted">
-                Formulir pemilihan anak, jadwal, dan metode pembayaran sedang
-                disiapkan pada alur dashboard orang tua. Untuk konfirmasi awal
-                sekarang, Anda dapat menghubungi penyedia langsung melalui
-                WhatsApp.
-              </p>
-
-              <div className="flex flex-wrap justify-end gap-2.5 pt-2">
-                {waDirectHref ? (
-                  <a
-                    href={waDirectHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-matcha px-4 py-2 text-sm font-semibold text-warm hover:bg-matcha-ink"
-                  >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    Tanya via WhatsApp
-                  </a>
-                ) : null}
-                <Button
-                  variant="outline"
-                  onClick={() => setSelectedProgram(null)}
-                >
-                  Tutup
-                </Button>
-              </div>
-            </div>
-          ) : (
+      {/* Booking Modal for PARENT, role notice for other roles */}
+      {user?.role === "PARENT" ? (
+        <BookingModal
+          open={selectedProgram !== null}
+          onClose={() => setSelectedProgram(null)}
+          providerName={provider.name}
+          program={selectedProgram}
+        />
+      ) : (
+        <Modal
+          open={selectedProgram !== null}
+          onClose={() => setSelectedProgram(null)}
+          title={
+            selectedProgram
+              ? `Pendaftaran: ${selectedProgram.title}`
+              : "Pendaftaran Program"
+          }
+          description={provider.name}
+          size="md"
+        >
+          {selectedProgram ? (
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-sumi-muted">
                 Pendaftaran kelas hanya dapat dilakukan menggunakan akun Orang
@@ -887,9 +849,9 @@ export function PublicProviderView({
                 </Button>
               </div>
             </div>
-          )
-        ) : null}
-      </Modal>
+          ) : null}
+        </Modal>
+      )}
     </AppShell>
   );
 }

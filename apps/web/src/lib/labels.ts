@@ -4,6 +4,7 @@ import type {
   EducationLevel,
   EnrollmentStatus,
   InvoiceStatus,
+  PaymentMethod,
   PayoutStatus,
   ProgramType,
   ScheduleRuleItem,
@@ -68,8 +69,29 @@ export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
   PRESENT: "Hadir",
   LATE: "Terlambat",
   EXCUSED: "Izin",
-  ABSENT: "Tidak Hadir",
+  ABSENT: "Alpha",
 };
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  VA_BCA: "Virtual Account BCA",
+  VA_BRI: "Virtual Account BRI",
+  VA_BNI: "Virtual Account BNI",
+  VA_MANDIRI: "Virtual Account Mandiri",
+  QRIS: "QRIS",
+  EWALLET_GOPAY: "GoPay",
+  EWALLET_DANA: "DANA",
+  EWALLET_OVO: "OVO",
+  EWALLET_SHOPEEPAY: "ShopeePay",
+  MANUAL_TRANSFER: "Transfer Bank Manual",
+  CASH_ON_SITE: "Bayar Tunai di Tempat",
+};
+
+export function getPaymentMethodLabel(
+  method: PaymentMethod | string | null | undefined
+): string {
+  if (!method) return "Belum dipilih";
+  return PAYMENT_METHOD_LABELS[method as PaymentMethod] ?? method;
+}
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   PARENT: "Orang Tua / Wali",
@@ -149,4 +171,59 @@ export function getJakartaTodayKey(offsetDays = 0): string {
   const now = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
   const shifted = new Date(now.getTime() + 7 * 60 * 60 * 1000);
   return shifted.toISOString().slice(0, 10);
+}
+
+export function formatDateTimeWib(iso: string | Date): string {
+  return `${formatIndonesianDate(iso)}, ${formatTimeWib(iso)} WIB`;
+}
+
+export function formatDecimalId(value: number, maxFractionDigits = 2): string {
+  return new Intl.NumberFormat("id-ID", {
+    maximumFractionDigits: maxFractionDigits,
+  }).format(value);
+}
+
+export function formatCountdownLabel(
+  expiresAtIso: string,
+  nowMs = Date.now()
+): { label: string; expired: boolean } {
+  const diffMs = new Date(expiresAtIso).getTime() - nowMs;
+  if (!Number.isFinite(diffMs) || diffMs <= 0) {
+    return { label: "Waktu habis", expired: true };
+  }
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const seconds = Math.floor((diffMs % 60000) / 1000);
+
+  if (days > 0) {
+    return { label: `${days} hari ${hours} jam`, expired: false };
+  }
+  if (hours > 0) {
+    return { label: `${hours} jam ${minutes} menit`, expired: false };
+  }
+  if (minutes > 0) {
+    return { label: `${minutes} menit ${String(seconds).padStart(2, "0")} detik`, expired: false };
+  }
+  return { label: `${seconds} detik`, expired: false };
+}
+
+export function getJakartaMonthKey(iso: string | Date): string {
+  const date = iso instanceof Date ? iso : new Date(iso);
+  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 7);
+}
+
+export function formatMonthLabelId(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const date = new Date(Date.UTC(year, month - 1, 15, 5, 0, 0));
+  return new Intl.DateTimeFormat("id-ID", {
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
 }
