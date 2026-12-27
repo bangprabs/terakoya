@@ -6,8 +6,18 @@ import { env } from "./config/env";
 import { prisma } from "./lib/prisma";
 import { fail, ok } from "./lib/response";
 import { errorHandler } from "./middleware/error";
+import { adminRouter } from "./modules/admin/admin.routes";
 import { authRouter } from "./modules/auth/auth.routes";
 import { childrenRouter } from "./modules/children/children.routes";
+import {
+  discoveryRouter,
+  publicRouter,
+  subjectsRouter,
+} from "./modules/providers/discovery.routes";
+import {
+  providerRouter,
+  verificationDocumentsRouter,
+} from "./modules/providers/providers.routes";
 
 export type RawBodyRequest = Request & { rawBody?: Buffer };
 
@@ -59,6 +69,12 @@ export function createApp(): Express {
 
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/children", childrenRouter);
+  app.use("/api/v1/provider", providerRouter);
+  app.use("/api/v1/verification-documents", verificationDocumentsRouter);
+  app.use("/api/v1/subjects", subjectsRouter);
+  app.use("/api/v1/discovery", discoveryRouter);
+  app.use("/api/v1/public", publicRouter);
+  app.use("/api/v1/admin", adminRouter);
 
   app.use((_req, res) => {
     return fail(res, "NOT_FOUND", "Endpoint tidak ditemukan.", 404);

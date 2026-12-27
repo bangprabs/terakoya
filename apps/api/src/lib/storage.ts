@@ -42,6 +42,7 @@ export interface StoredFileResult {
 
 export interface StorageService {
   validateUpload(file: UploadMeta): void;
+  resolveSafePath(relativeKey: string): string;
   saveFile(file: UploadFileInput, folder?: string): Promise<StoredFileResult>;
   deleteFile(key: string): Promise<void>;
 }
@@ -80,7 +81,10 @@ export class LocalDiskStorage implements StorageService {
     }
   }
 
-  private resolveSafePath(relativeKey: string): string {
+  resolveSafePath(relativeKey: string): string {
+    if (!relativeKey || relativeKey.includes("\0")) {
+      throw new AppError("INVALID_FILE", "Path file tidak valid.", 400);
+    }
     const resolved = path.resolve(this.baseDir, relativeKey);
     const basePrefix = this.baseDir.endsWith(path.sep)
       ? this.baseDir

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { educationLevelSchema } from "./enums";
+import {
+  educationLevelSchema,
+  programTypeSchema,
+  verificationStatusSchema,
+} from "./enums";
 
 export interface PaginationMeta {
   page: number;
@@ -64,3 +68,201 @@ export type ChildCreateInput = z.infer<typeof childCreateSchema>;
 
 export const childUpdateSchema = childCreateSchema.partial();
 export type ChildUpdateInput = z.infer<typeof childUpdateSchema>;
+
+const nullableTrimmedString = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform((val) => {
+      if (val === undefined) return undefined;
+      if (val === null || val === "") return null;
+      return val;
+    });
+
+const safeHttpUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .nullable()
+  .optional()
+  .refine((val) => {
+    if (val === undefined || val === null || val === "") return true;
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "URL harus menggunakan http:// atau https://.")
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === "") return null;
+    return val;
+  });
+
+const slugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2)
+  .max(80)
+  .regex(
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    "Slug hanya boleh berisi huruf kecil, angka, dan tanda hubung."
+  );
+
+export const providerProfileUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(140).optional(),
+  slug: slugSchema.optional(),
+  description: nullableTrimmedString(3000),
+  educationBackground: nullableTrimmedString(2000),
+  teachingMethod: nullableTrimmedString(2000),
+  city: z.string().trim().min(2).max(100).optional(),
+  district: z.string().trim().min(2).max(100).optional(),
+  address: nullableTrimmedString(500),
+  mapsUrl: safeHttpUrlSchema,
+  whatsappNumber: nullableTrimmedString(30),
+  bankName: nullableTrimmedString(100),
+  bankAccountNumber: nullableTrimmedString(50),
+  bankAccountHolder: nullableTrimmedString(120),
+  isPublished: z.boolean().optional(),
+});
+export type ProviderProfileUpdateInput = z.infer<
+  typeof providerProfileUpdateSchema
+>;
+
+export const tutorCreateSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  displayName: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email().max(160),
+  password: z.string().min(8).max(100),
+  phone: nullableTrimmedString(25),
+  bio: nullableTrimmedString(2000),
+  education: nullableTrimmedString(1000),
+  specialties: nullableTrimmedString(500),
+  canManageAvailability: z.boolean().optional(),
+});
+export type TutorCreateInput = z.infer<typeof tutorCreateSchema>;
+
+export const tutorUpdateSchema = z.object({
+  displayName: z.string().trim().min(2).max(120).optional(),
+  bio: nullableTrimmedString(2000),
+  education: nullableTrimmedString(1000),
+  specialties: nullableTrimmedString(500),
+  canManageAvailability: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+});
+export type TutorUpdateInput = z.infer<typeof tutorUpdateSchema>;
+
+const optionalPriceQuerySchema = z.preprocess(
+  (val) => (val === "" || val === null ? undefined : val),
+  z.coerce.number().int().min(0).optional()
+);
+
+const optionalBooleanQuerySchema = z.preprocess((val) => {
+  if (typeof val === "boolean") return val;
+  if (typeof val === "string") {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") return true;
+    if (normalized === "false" || normalized === "0" || normalized === "")
+      return false;
+  }
+  return val;
+}, z.boolean().optional());
+
+const optionalTrimmedQuerySchema = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().max(160).optional()
+);
+
+export const DISCOVERY_SORTS = [
+  "recommended",
+  "rating",
+  "price_asc",
+  "newest",
+] as const;
+export type DiscoverySort = (typeof DISCOVERY_SORTS)[number];
+
+export const discoveryQuerySchema = paginationQuerySchema
+  .extend({
+    q: optionalTrimmedQuerySchema,
+    city: optionalTrimmedQuerySchema,
+    district: optionalTrimmedQuerySchema,
+    subjectId: optionalTrimmedQuerySchema,
+    level: z.preprocess(
+      (val) => (val === "" ? undefined : val),
+      educationLevelSchema.optional()
+    ),
+    type: z.preprocess(
+      (val) => (val === "" ? undefined : val),
+      programTypeSchema.optional()
+    ),
+    minPrice: optionalPriceQuerySchema,
+    maxPrice: optionalPriceQuerySchema,
+    verifiedOnly: optionalBooleanQuerySchema,
+    sort: z.enum(DISCOVERY_SORTS).default("recommended"),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.minPrice !== undefined &&
+      data.maxPrice !== undefined &&
+      data.minPrice > data.maxPrice
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["minPrice"],
+        message: "Harga minimum tidak boleh melebihi harga maksimum.",
+      });
+    }
+  });
+export type DiscoveryQuery = z.infer<typeof discoveryQuerySchema>;
+
+export const adminVerificationsQuerySchema = paginationQuerySchema.extend({
+  status: z
+    .union([verificationStatusSchema, z.literal("ALL")])
+    .default("PENDING_VERIFICATION"),
+});
+export type AdminVerificationsQuery = z.infer<
+  typeof adminVerificationsQuerySchema
+>;
+
+export const verificationDecisionSchema = z
+  .object({
+    decision: z.enum(["APPROVE", "REJECT"]),
+    reason: z.string().trim().max(1000).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.decision === "REJECT" && !data.reason?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message: "Alasan penolakan wajib diisi.",
+      });
+    }
+  });
+export type VerificationDecisionInput = z.infer<
+  typeof verificationDecisionSchema
+>;
+
+export const subjectCreateSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  slug: slugSchema.optional(),
+  description: nullableTrimmedString(500),
+  isActive: z.boolean().optional(),
+});
+export type SubjectCreateInput = z.infer<typeof subjectCreateSchema>;
+
+export const subjectUpdateSchema = subjectCreateSchema.partial();
+export type SubjectUpdateInput = z.infer<typeof subjectUpdateSchema>;
+
+export const platformSettingsUpdateSchema = z.object({
+  platformFeePercent: z.number().finite().min(0).max(30).optional(),
+  invoiceExpiryHours: z.number().int().min(1).max(168).optional(),
+  manualVerificationHours: z.number().int().min(1).max(168).optional(),
+});
+export type PlatformSettingsUpdateInput = z.infer<
+  typeof platformSettingsUpdateSchema
+>;
