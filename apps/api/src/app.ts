@@ -6,6 +6,8 @@ import { env } from "./config/env";
 import { prisma } from "./lib/prisma";
 import { fail, ok } from "./lib/response";
 import { errorHandler } from "./middleware/error";
+import { authRouter } from "./modules/auth/auth.routes";
+import { childrenRouter } from "./modules/children/children.routes";
 
 export type RawBodyRequest = Request & { rawBody?: Buffer };
 
@@ -54,6 +56,9 @@ export function createApp(): Express {
       );
     }
   });
+
+  app.use("/api/v1/auth", authRouter);
+  app.use("/api/v1/children", childrenRouter);
 
   app.use((_req, res) => {
     return fail(res, "NOT_FOUND", "Endpoint tidak ditemukan.", 404);
