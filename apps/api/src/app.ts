@@ -10,6 +10,10 @@ import { adminRouter } from "./modules/admin/admin.routes";
 import { authRouter } from "./modules/auth/auth.routes";
 import { childrenRouter } from "./modules/children/children.routes";
 import {
+  providerProgramsRouter,
+  publicProgramsRouter,
+} from "./modules/programs/programs.routes";
+import {
   discoveryRouter,
   publicRouter,
   subjectsRouter,
@@ -18,6 +22,7 @@ import {
   providerRouter,
   verificationDocumentsRouter,
 } from "./modules/providers/providers.routes";
+import { tutorAvailabilityRouter } from "./modules/scheduling/availability.routes";
 
 export type RawBodyRequest = Request & { rawBody?: Buffer };
 
@@ -69,10 +74,13 @@ export function createApp(): Express {
 
   app.use("/api/v1/auth", authRouter);
   app.use("/api/v1/children", childrenRouter);
+  app.use("/api/v1/provider/programs", providerProgramsRouter);
   app.use("/api/v1/provider", providerRouter);
+  app.use("/api/v1/tutors", tutorAvailabilityRouter);
   app.use("/api/v1/verification-documents", verificationDocumentsRouter);
   app.use("/api/v1/subjects", subjectsRouter);
   app.use("/api/v1/discovery", discoveryRouter);
+  app.use("/api/v1/public/programs", publicProgramsRouter);
   app.use("/api/v1/public", publicRouter);
   app.use("/api/v1/admin", adminRouter);
 

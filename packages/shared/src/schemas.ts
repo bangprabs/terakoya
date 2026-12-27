@@ -266,3 +266,202 @@ export const platformSettingsUpdateSchema = z.object({
 export type PlatformSettingsUpdateInput = z.infer<
   typeof platformSettingsUpdateSchema
 >;
+
+function hasOverlappingWeeklyIntervals(
+  intervals: Array<{ dayOfWeek: number; startMinute: number; endMinute: number; isActive?: boolean }>
+): boolean {
+  const byDay = new Map<number, Array<{ startMinute: number; endMinute: number }>>();
+  for (const item of intervals) {
+    if (item.isActive === false) continue;
+    const list = byDay.get(item.dayOfWeek) ?? [];
+    list.push({ startMinute: item.startMinute, endMinute: item.endMinute });
+    byDay.set(item.dayOfWeek, list);
+  }
+  for (const list of byDay.values()) {
+    list.sort((a, b) => a.startMinute - b.startMinute);
+    for (let i = 1; i < list.length; i++) {
+      if (list[i].startMinute < list[i - 1].endMinute) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export const scheduleRuleInputSchema = z
+  .object({
+    dayOfWeek: z.number().int().min(0).max(6),
+    startMinute: z.number().int().min(0).max(1439),
+    endMinute: z.number().int().min(1).max(1440),
+  })
+  .refine((r) => r.startMinute < r.endMinute, {
+    message: "Jam selesai harus setelah jam mulai.",
+    path: ["endMinute"],
+  });
+export type ScheduleRuleInput = z.infer<typeof scheduleRuleInputSchema>;
+
+export const packageOptionInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
+  label: z.string().trim().min(1).max(80),
+  sessionCount: z.number().int().min(1).max(100),
+  price: z.number().int().min(0),
+  isActive: z.boolean().optional(),
+});
+export type PackageOptionInput = z.infer<typeof packageOptionInputSchema>;
+
+export const programCreateSchema = z
+  .object({
+    tutorId: z.string().trim().min(1),
+    subjectId: z.string().trim().min(1),
+    title: z.string().trim().min(2).max(160),
+    description: nullableTrimmedString(3000),
+    syllabus: nullableTrimmedString(4000),
+    level: educationLevelSchema,
+    type: programTypeSchema,
+    maxStudents: z.number().int().min(1).max(200).optional(),
+    durationMinutes: z.number().int().min(15).max(360).optional(),
+    packagePrice: z.number().int().min(0).optional(),
+    sessionsPerPackage: z.number().int().min(1).max(100).optional(),
+    trialEnabled: z.boolean().default(false),
+    trialPrice: z.number().int().min(0).default(0),
+    isActive: z.boolean().default(true),
+    scheduleRules: z.array(scheduleRuleInputSchema).max(7).optional(),
+    packageOptions: z.array(packageOptionInputSchema).max(20).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === "GROUP") {
+      if (!data.scheduleRules || data.scheduleRules.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["scheduleRules"],
+          message: "Program grup wajib memiliki minimal 1 jadwal mingguan.",
+        });
+      } else if (hasOverlappingWeeklyIntervals(data.scheduleRules)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["scheduleRules"],
+          message: "Terdapat jadwal mingguan yang bertabrakan.",
+        });
+      }
+      if (data.packagePrice === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["packagePrice"],
+          message: "Harga paket wajib diisi untuk program grup.",
+        });
+      }
+      if (data.maxStudents === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["maxStudents"],
+          message: "Kapasitas maksimal wajib diisi untuk program grup.",
+        });
+      }
+    } else {
+      if (data.scheduleRules && data.scheduleRules.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["scheduleRules"],
+          message: "Program privat tidak menggunakan jadwal kelas grup tetap.",
+        });
+      }
+      const activeOptions = (data.packageOptions ?? []).filter(
+        (opt) => opt.isActive !== false
+      );
+      if (activeOptions.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["packageOptions"],
+          message: "Program privat wajib memiliki minimal 1 pilihan paket aktif.",
+        });
+      }
+    }
+  });
+export type ProgramCreateInput = z.infer<typeof programCreateSchema>;
+
+export const programUpdateSchema = z
+  .object({
+    tutorId: z.string().trim().min(1).optional(),
+    subjectId: z.string().trim().min(1).optional(),
+    title: z.string().trim().min(2).max(160).optional(),
+    description: nullableTrimmedString(3000),
+    syllabus: nullableTrimmedString(4000),
+    level: educationLevelSchema.optional(),
+    maxStudents: z.number().int().min(1).max(200).optional(),
+    durationMinutes: z.number().int().min(15).max(360).optional(),
+    packagePrice: z.number().int().min(0).optional(),
+    sessionsPerPackage: z.number().int().min(1).max(100).optional(),
+    trialEnabled: z.boolean().optional(),
+    trialPrice: z.number().int().min(0).optional(),
+    isActive: z.boolean().optional(),
+    scheduleRules: z.array(scheduleRuleInputSchema).max(7).optional(),
+    packageOptions: z.array(packageOptionInputSchema).max(20).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.scheduleRules &&
+      hasOverlappingWeeklyIntervals(data.scheduleRules)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["scheduleRules"],
+        message: "Terdapat jadwal mingguan yang bertabrakan.",
+      });
+    }
+  });
+export type ProgramUpdateInput = z.infer<typeof programUpdateSchema>;
+
+export const tutorAvailabilitySlotSchema = z
+  .object({
+    dayOfWeek: z.number().int().min(0).max(6),
+    startMinute: z.number().int().min(0).max(1439),
+    endMinute: z.number().int().min(1).max(1440),
+    isActive: z.boolean().default(true),
+  })
+  .refine((s) => s.startMinute < s.endMinute, {
+    message: "Jam selesai harus setelah jam mulai.",
+    path: ["endMinute"],
+  });
+export type TutorAvailabilitySlotInput = z.infer<
+  typeof tutorAvailabilitySlotSchema
+>;
+
+export const tutorAvailabilityUpdateSchema = z
+  .object({
+    slots: z.array(tutorAvailabilitySlotSchema).max(70),
+  })
+  .superRefine((data, ctx) => {
+    if (hasOverlappingWeeklyIntervals(data.slots)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["slots"],
+        message: "Terdapat jam ketersediaan aktif yang bertabrakan.",
+      });
+    }
+  });
+export type TutorAvailabilityUpdateInput = z.infer<
+  typeof tutorAvailabilityUpdateSchema
+>;
+
+const dateOrIsoStringSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(val) || !Number.isNaN(Date.parse(val)),
+    "Format tanggal tidak valid."
+  );
+
+export const tutorBlackoutCreateSchema = z.object({
+  date: dateOrIsoStringSchema,
+  reason: nullableTrimmedString(300),
+});
+export type TutorBlackoutCreateInput = z.infer<
+  typeof tutorBlackoutCreateSchema
+>;
+
+export const privateSlotsQuerySchema = z.object({
+  from: dateOrIsoStringSchema,
+  to: dateOrIsoStringSchema,
+});
+export type PrivateSlotsQuery = z.infer<typeof privateSlotsQuerySchema>;
